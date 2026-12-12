@@ -1,7 +1,8 @@
 import * as T from 'three'
+import {Match} from './match'
 
-export function explore(host:HTMLElement,canvas:HTMLCanvasElement,level:number[],images:HTMLCanvasElement[]){
- const solid=new Set<number>()
+export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],combat:boolean,refresh:()=>void){
+ const game=new Match(level,combat)
  const scene=new T.Scene()
  scene.background=new T.Color(0x9fc6dc)
  scene.fog=new T.Fog(0x9fc6dc,8,21)
@@ -27,32 +28,75 @@ export function explore(host:HTMLElement,canvas:HTMLCanvasElement,level:number[]
    box(i,.32,6.5,.5,.64,14,edge)
    box(6.5,.32,i,13,.64,.5,edge)
  }
- // Each map cell contains four 8x8 patterns. Preserve gaps in half walls.
- level.forEach((id,i)=>{
-   const x=i%13,z=Math.floor(i/13)
-   if(id===13)return
-   if(id===11 || id===12){
-     const h=id===11?.16:.01
-     box(x+.5,h/2,z+.5,1,h,1,materials[id])
-     return
-   }
-   for(let j=0;j<4;j++){
-     const a=j%2,b=j>>1
-     if(id<10 && [a===0,b===0,a===1,b===1,false][id%5])continue
-     solid.add((z*2+b)*26+x*2+a)
-     const h=id===10?.01:1
-     box(x+a*.5+.25,h/2,z+b*.5+.25,.5,h,.5,materials[id<5?4:id<10?9:id])
-   }
- })
- function free(x:number,z:number){
-   for(const a of [x-.21,x+.21])for(const b of [z-.21,z+.21]){
-     if(a<0||b<0||a>=13||b>=13||solid.has(Math.floor(b*2)*26+Math.floor(a*2)))return false
-   }
-   return true
+ const walls=new Map<number,T.Mesh>()
+ for(const [key,id] of game.walls){
+   const h=id===10?.01:1
+   const mesh=new T.Mesh(cube,materials[id])
+   mesh.position.set(key%26*.5+.25,h/2,Math.floor(key/26)*.5+.25)
+   mesh.scale.set(.5,h,.5)
+   scene.add(mesh);walls.set(key,mesh)
  }
- const start=[160,...Array.from({length:169},(_,i)=>168-i)].find(i=>free(i%13+.5,Math.floor(i/13)+.5))
- if(start===undefined)throw Error('Deja una casilla libre para entrar.')
- camera.position.set(start%13+.5,.52,Math.floor(start/13)+.5)
+ level.forEach((id,i)=>{
+   if(id!==11&&id!==12)return
+   const height=id===11?.16:.01
+   box(i%13+.5,height/2,Math.floor(i/13)+.5,1,height,1,materials[id])
+ })
+ const red=new T.MeshLambertMaterial({color:0xe24531})
+ const black=new T.MeshLambertMaterial({color:0x282534})
+ const gold=new T.MeshLambertMaterial({color:0xffbd34})
+ const glow=new T.MeshBasicMaterial({color:0xffef99})
+ const hot=new T.MeshBasicMaterial({color:0xff6a24})
+ if(combat){
+   box(6.5,.32,12.5,.8,.64,.8,black)
+   box(6.5,.68,12.5,.65,.1,.65,gold)
+   for(const side of [-1,1])box(6.5+side*.22,.83,12.5,.24,.14,.24,gold)
+   box(6.5,.79,12.5,.18,.24,.23,glow)
+ }
+ const models=Array.from({length:4},()=>{
+   const group=new T.Group()
+   function part(mat:T.Material,x:number,y:number,z:number,w:number,h:number,d:number){
+     const m=new T.Mesh(cube,mat)
+     m.scale.set(w,h,d);m.position.set(x,y,z);group.add(m)
+   }
+   for(const side of [-1,1]){
+     part(black,side*.225,.14,0,.14,.28,.7)
+     for(let i=-1;i<=1;i++)part(edge,side*.232,.15,i*.22,.15,.15,.12)
+     part(glow,side*.17,.3,-.325,.09,.07,.03)
+   }
+   part(red,0,.27,0,.43,.22,.64)
+   part(black,0,.4,0,.33,.06,.36)
+   part(red,0,.52,0,.42,.19,.4)
+   part(black,0,.52,-.35,.1,.1,.44)
+   part(glow,0,.56,-.21,.16,.03,.03)
+   scene.add(group)
+   return group
+ })
+ const effects:T.Mesh[]=[]
+ function updateScene(){
+   const p=game.player
+   camera.position.set(p.x,.52,p.z)
+   camera.rotation.y=p.yaw
+   if(!combat)return
+   if(walls.size!==game.walls.size)for(const [id,m] of walls){
+     if(!game.walls.has(id)){scene.remove(m);walls.delete(id)}
+   }
+   models.forEach((m,i)=>{
+     const bot=game.bots[i]
+     m.visible=!!bot
+     if(bot){m.position.set(bot.x,0,bot.z);m.rotation.y=bot.yaw}
+   })
+   let count=0
+   function effect(x:number,z:number,size:number,mat:T.Material){
+     let m=effects[count++]
+     if(!m){m=new T.Mesh(cube,mat);effects.push(m);scene.add(m)}
+     m.visible=true;m.position.set(x,.5,z);m.scale.setScalar(size);m.material=mat
+     m.rotation.set(size,2*size,size)
+   }
+   for(const s of game.shots)effect(s.x,s.z,.105,s.hostile?hot:glow)
+   for(const s of game.sparks)effect(s.x,s.z,s.time*2.2,s.time>.14?glow:hot)
+   for(let i=count;i<effects.length;i++)effects[i].visible=false
+ }
+ updateScene()
  const sun=new T.DirectionalLight(0xffebcc,2.1)
  sun.position.set(6,9,4)
  scene.add(sun,new T.HemisphereLight(0xffffff,0xcca788,1.55))
@@ -61,7 +105,7 @@ export function explore(host:HTMLElement,canvas:HTMLCanvasElement,level:number[]
    const w=host.clientWidth,h=host.clientHeight
    camera.aspect=w/h
    camera.updateProjectionMatrix()
-   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
+   renderer.setPixelRatio(Math.min(window.devicePixelRatio,1.5))
    renderer.setSize(w,h,false)
    renderer.render(scene,camera)
  }
@@ -75,29 +119,31 @@ export function explore(host:HTMLElement,canvas:HTMLCanvasElement,level:number[]
  window.addEventListener('keydown',e=>{if(!paused)keys.add(e.code)},opts)
  window.addEventListener('keyup',e=>keys.delete(e.code),opts)
  window.addEventListener('blur',()=>keys.clear(),opts)
- canvas.style.touchAction='none'
- canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
- canvas.onpointermove=e=>{if(!paused && e.buttons)camera.rotation.y-=e.movementX*.006}
+ const input={x:0,z:0,fire:false,tap:false}
  const axis=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
  let last=performance.now()
  renderer.setAnimationLoop(now=>{
-   const dt=Math.max(0,Math.min(.04,(now-last)/1000))
+   const dt=Math.max(0,Math.min(.05,(now-last)/1000))
    last=now
    if(paused)return
-   camera.rotation.y+=axis('ArrowLeft','ArrowRight')*dt*2
-   const v=new T.Vector3(axis('KeyD','KeyA'),0,axis('KeyS','KeyW')).normalize().multiplyScalar(dt*2.7).applyQuaternion(camera.quaternion)
-   const p=camera.position
-   if(free(p.x+v.x,p.z))p.x+=v.x
-   if(free(p.x,p.z+v.z))p.z+=v.z
+   const p=game.player
+   p.yaw+=axis('ArrowLeft','ArrowRight')*dt*2
+   const x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
+   const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
+   const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw)
+   game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
+   game.tick(dt,input.tap||input.fire||keys.has('Space'))
+   input.tap=false
+   updateScene()
    renderer.render(scene,camera)
+   refresh()
  })
  function stop(){
    controller.abort()
    renderer.setAnimationLoop(null)
-   for(const resource of [cube,...textures,...materials,floor,edge,renderer])resource.dispose()
+   for(const resource of [cube,...textures,...materials,floor,edge,red,black,gold,glow,hot,renderer])resource.dispose()
    renderer.forceContextLoss()
-   canvas.onpointerdown=canvas.onpointermove=null
    renderer.domElement.remove()
  }
- return {stop,pause(value:boolean){paused=value;keys.clear()}}
+ return {game,input,stop,pause(value:boolean){paused=value;keys.clear();input.x=input.z=0;input.fire=input.tap=false}}
 }

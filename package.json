@@ -14,7 +14,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "extract": "node extract.mjs",
-    "test": "node --test test.mjs",
+    "test": "node --experimental-strip-types --test test.mjs match.test.mjs",
     "offline": "npm run build && node offline.mjs"
   }
 }

@@ -10,7 +10,7 @@ const c=canvas.getContext('2d')!
 const gold='#ffcc54', white='#fff2d6', dark='#100e21', muted='#baaec9'
 const names=['Ladrillo derecho','Ladrillo inferior','Ladrillo izquierdo','Ladrillo superior','Ladrillo','Acero derecho','Acero inferior','Acero izquierdo','Acero superior','Acero','Agua','Bosque','Hielo','Vacío']
 const palettes=[['#000','#a65425','#762710','#929292'],['#000','#c1efff','#888','#2858cb'],['#000','#80d329','#287300','#154500'],['#000','#777','#bbb','#fff']]
-type Screen='title'|'editor'|'play'|'pause'
+type Screen='result'|'title'|'editor'|'play'|'pause'
 type Action=()=>void
 type Target={x:number,y:number,w:number,h:number,action:Action,index?:number}
 let screen:Screen='title', focus=0, level=0, brush=4, cell=84
@@ -43,15 +43,23 @@ function notify(value:string){
 }
 function goto(next:Screen){
  screen=next;focus=0;message='';painting=false
- world?.pause(next==='pause')
+ fingers.clear()
+ world?.pause(next!=='play')
  draw()
 }
 function leave(next:Screen){
  world?.stop();world=undefined;goto(next)
 }
-function play(){
- try{world=explore(document.body,canvas,levels[level],images);goto('play')}
- catch(err){notify(err instanceof Error && err.message.startsWith('Deja')?'DEJA UNA CASILLA LIBRE':'WEBGL 2 NO DISPONIBLE')}
+function play(combat=false){
+ world?.stop();world=undefined
+ try{
+   world=explore(document.body,levels[level],images,combat,()=>{
+     if(world?.game.outcome)goto('result')
+     else draw()
+   })
+   goto('play')
+ }
+ catch(err){console.error(err);goto('title');notify(err instanceof Error && err.message.startsWith('Deja')?'DEJA UNA CASILLA LIBRE':'WEBGL 2 NO DISPONIBLE')}
 }
 function change(step:number){
  level=(level+step+levels.length)%levels.length
@@ -93,15 +101,15 @@ function title(){
  }
  if(!levels.length){text(message?'ERROR DE CARGA':'CARGANDO...',x,y+112);return}
  menu(x+23,y+109,[
-   ['EXPLORAR 3D',play],
+   ['JUGAR',()=>play(true)],
    ['NIVEL  < '+number()+' >',()=>change(1)],
    ['EDITOR DE NIVELES',()=>goto('editor')],
    [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full]
  ])
  targets.push({x:x+73,y:y+124,w:20,h:19,action:()=>change(-1),index:1})
  if(!portrait){
-   text('W/S ELEGIR  ENTER ACEPTAR',x,h-18,muted)
-   text('F PANTALLA COMPLETA',w-14,h-18,muted,8,'right')
+   text(touch?'TOCA PARA ELEGIR':'W/S ELEGIR  ENTER ACEPTAR',x,h-18,muted)
+   if(!touch)text('F PANTALLA COMPLETA',w-14,h-18,muted,8,'right')
  }
 }
 function button(label:string,x:number,y:number,width:number,action:Action){
@@ -141,16 +149,106 @@ function editor(){
    text('SUPR BORRAR',tx,row+100,muted)
  }
 }
+const touch=navigator.maxTouchPoints>0
+const fingers=new Map<number,{kind:'move'|'aim'|'fire',last:number}>()
+function control(e:PointerEvent,x:number,y:number){
+ if(!world)return
+ const {game,input}=world
+ if(e.type==='pointerdown'){
+   canvas.setPointerCapture(e.pointerId)
+   const kind=e.pointerType==='mouse'?'aim':x<105&&y>h-110?'move':
+     game.combat&&Math.hypot(x-w+49,y-h+54)<36?'fire':'aim'
+   fingers.set(e.pointerId,{kind,last:e.clientX})
+   if(kind==='fire'||(e.pointerType==='mouse'&&e.button===0))input.tap=input.fire=true
+ }
+ const finger=fingers.get(e.pointerId)
+ if(!finger)return
+ if(finger.kind==='move'){
+   const dx=x-56,dz=y-h+58,scale=Math.max(29,Math.hypot(dx,dz))
+   input.x=dx/scale;input.z=dz/scale
+ }else if(finger.kind==='aim'){
+   game.player.yaw-=(e.clientX-finger.last)*3.6/innerWidth
+   finger.last=e.clientX
+ }
+}
+function release(e:PointerEvent){
+ painting=false
+ const kind=fingers.get(e.pointerId)?.kind
+ fingers.delete(e.pointerId)
+ if(!world)return
+ if(kind==='move')world.input.x=world.input.z=0
+ if(kind==='fire'||e.pointerType==='mouse')world.input.fire=false
+}
+function hud(){
+ if(!world)return
+ const {game,input}=world
+ const cx=Math.round(w/2),cy=Math.round(h/2)
+ function disc(x:number,y:number,r:number,color:string){
+   c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()
+ }
+ if(game.combat){
+   const {player:p}=game
+   rect(10,10,58,58,'#100e21ce')
+   for(const [id,tile] of game.walls)rect(13+id%26*2,13+Math.floor(id/26)*2,2,2,tile===4?'#935046':tile===10?'#467abb':'#afacbc')
+   rect(37,61,4,4,gold)
+   for(const b of game.bots)rect(12+b.x*4,12+b.z*4,3,3,'#ff4242')
+   rect(12+p.x*4,12+p.z*4,3,3,'#55ffdd')
+   rect(12+p.x*4-Math.sin(p.yaw)*4,12+p.z*4-Math.cos(p.yaw)*4,2,2,white)
+   rect(72,10,105,34,'#100e21ce')
+   text('VIDAS '+game.lives,78,16,game.shield>0?'#64ffe2':gold)
+   text('ENEMIGOS '+(game.reserve+game.bots.length),78,30)
+   for(const d of [-9,4]){
+     rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
+   }
+   rect(cx,cy,2,2,gold)
+   const recoil=game.reload>.23?6:0
+   rect(cx-13,h-50+recoil,26,54,'#242033')
+   rect(cx-10,h-48+recoil,20,50,'#906039')
+   rect(cx-7,h-48+recoil,12,50,gold)
+   rect(cx-16,h-49+recoil,32,8,'#393349')
+   rect(cx-15,h-49+recoil,30,2,'#bdb6bb')
+   rect(cx-48,h-18,96,18,'#2c283b')
+   rect(cx-44,h-14,88,14,'#be793b')
+   rect(cx-44,h-14,88,4,gold)
+   if(game.reload>.27)disc(cx,h-53,11,'#ffef9a')
+   if(game.shield>0){
+     rect(cx-84,h-79,168,18,'#100e21bd')
+     text(game.lives===3?'DEFIENDE LA BASE':'ESCUDO ACTIVO',cx,h-74,'#63ffde',8,'center')
+   }
+   if(game.lives<3&&game.shield>2.65)rect(0,0,w,h,'#ff442231')
+ }
+ if(touch){
+   disc(56,h-58,38,'#100e2188')
+   disc(56+input.x*25,h-58+input.z*25,15,'#fff2d6be')
+   if(game.combat){
+     disc(w-49,h-54,29,'#100e2199')
+     disc(w-49,h-54,23,input.fire?white:gold)
+     disc(w-49,h-54,12,dark);disc(w-49,h-54,8,gold)
+     rect(w-50,h-70,2,32,dark);rect(w-65,h-55,32,2,dark)
+   }
+ }
+}
+
 function draw(){
  targets=[];options=[]
  c.clearRect(0,0,w,h)
  if(screen==='title')title()
  if(screen==='editor')editor()
  if(screen==='play'){
+   hud()
    const x=w-36
    rect(x,10,24,22,'#100e2199')
    for(const a of [7,14])rect(x+a,15,3,12,white)
    targets.push({x,y:10,w:24,h:22,action:()=>goto('pause')})
+ }
+ if(screen==='result'&&world){
+   rect(0,0,w,h,'#100e21dc')
+   const won=world.game.outcome==='VICTORIA'
+   text(world.game.outcome,w/2,h/2-56,gold,16,'center')
+   text('NIVEL '+number(),w/2,h/2-26,white,8,'center')
+   menu(Math.round(w/2)-58,Math.round(h/2),[
+     [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{if(won)change(1);play(true)}],
+     ['MENÚ PRINCIPAL',()=>leave('title')]])
  }
  if(screen==='pause'){
    rect(0,0,w,h,'#100e21dc')
@@ -158,19 +256,21 @@ function draw(){
    text('PAUSA',w/2,y,gold,16,'center')
    menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>leave('editor')],
      [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],['MENÚ PRINCIPAL',()=>leave('title')]])
-   text('WASD  MOVER     < >  GIRAR',w/2,y+133,muted,8,'center')
-   text('ARRASTRA EL RATÓN PARA GIRAR',w/2,y+148,muted,8,'center')
+   text(touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD  MOVER     < >  GIRAR',w/2,y+133,muted,8,'center')
+   text(world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
  }
  if(message && performance.now()<until){
    rect(0,h-28,w,28,dark);text(message,w/2,h-18,gold,8,'center')
  }
- canvas.setAttribute('aria-label','Battle City · '+screen+' · Nivel '+number())
+ const label='Battle City · '+screen+' · Nivel '+number()
+ if(canvas.getAttribute('aria-label')!==label)canvas.setAttribute('aria-label',label)
 }
 function pointer(e:PointerEvent){
  const x=e.clientX*w/innerWidth,y=e.clientY*h/innerHeight
  const hit=targets.findLast(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
  canvas.style.cursor=hit?'pointer':screen==='play'?'grab':'default'
  if(!levels.length)return
+ if(screen==='play'&&(!hit||fingers.has(e.pointerId))){control(e,x,y);return}
  if(hit){
    if(hit.index!==undefined && focus!==hit.index){focus=hit.index;draw()}
    if(e.type==='pointerdown')hit.action()
@@ -183,7 +283,7 @@ function pointer(e:PointerEvent){
 }
 canvas.addEventListener('pointerdown',pointer)
 canvas.addEventListener('pointermove',pointer)
-window.onpointerup=window.onpointercancel=()=>painting=false
+window.onpointerup=window.onpointercancel=release
 canvas.oncontextmenu=e=>e.preventDefault()
 window.onkeydown=e=>{
  if(e.ctrlKey||e.altKey||e.metaKey)return
@@ -193,7 +293,8 @@ window.onkeydown=e=>{
  if(k==='Space'||k.startsWith('Arrow'))e.preventDefault()
  if(e.repeat && ['Escape','Enter','KeyP'].includes(k))return
  if(k==='Escape'||k==='KeyP'){
-   if(screen==='editor')goto('title')
+   if(screen==='result')leave('title')
+   else if(screen==='editor')goto('title')
    else if(screen==='play')goto('pause')
    else if(screen==='pause')goto('play')
    return
@@ -202,7 +303,7 @@ window.onkeydown=e=>{
    if(k==='ArrowDown'||k==='KeyS')focus=(focus+1)%options.length
    if(k==='ArrowUp'||k==='KeyW')focus=(focus+options.length-1)%options.length
    if(screen==='title'&& (k==='ArrowLeft'||k==='ArrowRight'))change(k==='ArrowLeft'?-1:1)
-   if(k==='Enter'||k==='Space')options[focus]()
+   if(!e.repeat&&(k==='Enter'||k==='Space'))options[focus]()
  }else if(screen==='editor'){
    const step:Record<string,number>={ArrowDown:13,ArrowUp:-13,ArrowLeft:-1,ArrowRight:1}
    cell=(cell+(step[k]??0)+169)%169
