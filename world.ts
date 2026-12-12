@@ -1,11 +1,10 @@
 import * as T from 'three'
 import {Match} from './match'
 
-export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],combat:boolean,refresh:()=>void){
+export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void){
  const game=new Match(level,combat)
  const scene=new T.Scene()
- scene.background=new T.Color(0x9fc6dc)
- scene.fog=new T.Fog(0x9fc6dc,8,21)
+ scene.background=new T.Color(0x000000)
  const camera=new T.PerspectiveCamera(76,1,.025,30)
  const cube=new T.BoxGeometry()
  const textures=images.map(image=>{
@@ -15,7 +14,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    return tex
  })
  const materials=textures.map(map=>new T.MeshLambertMaterial({map}))
- const floor=new T.MeshLambertMaterial({color:0x454541})
+ const floor=new T.MeshLambertMaterial({color:0x111114})
  const edge=new T.MeshLambertMaterial({color:0x686b72})
  function box(x:number,y:number,z:number,w:number,h:number,d:number,mat:T.Material){
    const mesh=new T.Mesh(cube,mat)
@@ -30,7 +29,8 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
  }
  const walls=new Map<number,T.Mesh>()
  for(const [key,id] of game.walls){
-   const h=id===10?.01:1
+   const guard=combat&&key>=23*26&&key%26>=11&&key%26<=14
+   const h=id===10?.01:guard?.73:1
    const mesh=new T.Mesh(cube,materials[id])
    mesh.position.set(key%26*.5+.25,h/2,Math.floor(key/26)*.5+.25)
    mesh.scale.set(.5,h,.5)
@@ -43,14 +43,20 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
  })
  const red=new T.MeshLambertMaterial({color:0xe24531})
  const black=new T.MeshLambertMaterial({color:0x282534})
- const gold=new T.MeshLambertMaterial({color:0xffbd34})
+ const emblem=new T.CanvasTexture(eagle)
+ emblem.colorSpace=T.SRGBColorSpace
+ emblem.magFilter=emblem.minFilter=T.NearestFilter
+ const badge=new T.SpriteMaterial({map:emblem,alphaTest:.5})
+ const face=new T.MeshBasicMaterial({map:emblem})
  const glow=new T.MeshBasicMaterial({color:0xffef99})
  const hot=new T.MeshBasicMaterial({color:0xff6a24})
  if(combat){
-   box(6.5,.32,12.5,.8,.64,.8,black)
-   box(6.5,.68,12.5,.65,.1,.65,gold)
-   for(const side of [-1,1])box(6.5+side*.22,.83,12.5,.24,.14,.24,gold)
-   box(6.5,.79,12.5,.18,.24,.23,glow)
+   // The upper sign stays visible over the one-unit brick enclosure.
+   box(6.5,.44,12.5,.87,.87,.87,face)
+   const sign=new T.Sprite(badge)
+   sign.scale.setScalar(.92)
+   sign.position.set(6.5,1.49,12.5)
+   scene.add(sign)
  }
  const models=Array.from({length:4},()=>{
    const group=new T.Group()
@@ -141,7 +147,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
  function stop(){
    controller.abort()
    renderer.setAnimationLoop(null)
-   for(const resource of [cube,...textures,...materials,floor,edge,red,black,gold,glow,hot,renderer])resource.dispose()
+   for(const resource of [cube,...textures,...materials,floor,edge,red,black,emblem,badge,face,glow,hot,renderer])resource.dispose()
    renderer.forceContextLoss()
    renderer.domElement.remove()
  }

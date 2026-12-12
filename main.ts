@@ -16,6 +16,7 @@ type Target={x:number,y:number,w:number,h:number,action:Action,index?:number}
 let screen:Screen='title', focus=0, level=0, brush=4, cell=84
 let w=0,h=0,portrait=false,bg:HTMLCanvasElement
 let levels:number[][]=[],original:number[][]=[],images:HTMLCanvasElement[]=[]
+let eagle:HTMLCanvasElement, goldenEagle:HTMLCanvasElement
 let world:ReturnType<typeof explore>|undefined
 let targets:Target[]=[], options:Action[]=[]
 let boardX=0,boardY=0,painting=false,message='',until=0
@@ -53,7 +54,7 @@ function leave(next:Screen){
 function play(combat=false){
  world?.stop();world=undefined
  try{
-   world=explore(document.body,levels[level],images,combat,()=>{
+   world=explore(document.body,levels[level],images,goldenEagle,combat,()=>{
      if(world?.game.outcome)goto('result')
      else draw()
    })
@@ -128,6 +129,7 @@ function editor(){
  button('MENÚ',x+151,y-27,57,()=>goto('title'))
  rect(x-3,y-3,214,214,'#766781')
  levels[level].forEach((id,i)=>c.drawImage(images[id],x+i%13*16,y+Math.floor(i/13)*16))
+ c.drawImage(eagle,x+96,y+192)
  const cx=x+cell%13*16,cy=y+Math.floor(cell/13)*16
  c.strokeStyle=gold;c.lineWidth=1;c.strokeRect(cx+.5,cy+.5,15,15)
  const tx=portrait?x:x+234,ty=portrait?y+224:y
@@ -201,16 +203,6 @@ function hud(){
      rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
    }
    rect(cx,cy,2,2,gold)
-   const recoil=game.reload>.23?6:0
-   rect(cx-13,h-50+recoil,26,54,'#242033')
-   rect(cx-10,h-48+recoil,20,50,'#906039')
-   rect(cx-7,h-48+recoil,12,50,gold)
-   rect(cx-16,h-49+recoil,32,8,'#393349')
-   rect(cx-15,h-49+recoil,30,2,'#bdb6bb')
-   rect(cx-48,h-18,96,18,'#2c283b')
-   rect(cx-44,h-14,88,14,'#be793b')
-   rect(cx-44,h-14,88,4,gold)
-   if(game.reload>.27)disc(cx,h-53,11,'#ffef9a')
    if(game.shield>0){
      rect(cx-84,h-79,168,18,'#100e21bd')
      text(game.lives===3?'DEFIENDE LA BASE':'ESCUDO ACTIVO',cx,h-74,'#63ffde',8,'center')
@@ -277,7 +269,7 @@ function pointer(e:PointerEvent){
  }else if(screen==='editor' && x>=boardX&&x<boardX+208&&y>=boardY&&y<boardY+208){
    cell=Math.floor((y-boardY)/16)*13+Math.floor((x-boardX)/16)
    if(e.type==='pointerdown')painting=true
-   if(painting&&e.buttons)levels[level][cell]=e.buttons&2?13:brush
+   if(cell!==162&&painting&&e.buttons)levels[level][cell]=e.buttons&2?13:brush
    draw()
  }
 }
@@ -308,8 +300,8 @@ window.onkeydown=e=>{
    const step:Record<string,number>={ArrowDown:13,ArrowUp:-13,ArrowLeft:-1,ArrowRight:1}
    cell=(cell+(step[k]??0)+169)%169
    if(k==='KeyQ'||k==='KeyE')brush=order[(order.indexOf(brush)+(k==='KeyQ'?13:1))%14]
-   if(k==='Space')levels[level][cell]=brush
-   if(k==='Delete'||k==='Backspace')levels[level][cell]=13
+   if(cell!==162&&k==='Space')levels[level][cell]=brush
+   if(cell!==162&&(k==='Delete'||k==='Backspace'))levels[level][cell]=13
    if(k==='KeyR'&&e.shiftKey)levels[level]=original[level].slice()
    if(k==='PageDown'||k==='PageUp')change(k==='PageUp'?-1:1)
    if(k==='Enter')play()
@@ -325,7 +317,21 @@ async function start(){
  document.fonts.add(await face.load())
  const response=await fetch(document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json')
  if(!response.ok || !response.headers.get('content-type')?.includes('json'))throw Error('Datos ausentes')
- const data:{levels:number[][],tiles:number[][]}=await response.json()
+ const data:{levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await response.json()
+ if(!data.eagle)throw Error('Vuelve a ejecutar npm run extract')
+ const nes:Record<number,string>={0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666'}
+ function emblem(colors:string[]){
+   const tile=document.createElement('canvas')
+   tile.width=tile.height=16
+   const ctx=tile.getContext('2d')!
+   data.eagle.forEach((v,i)=>{
+     if(!colors[v])return
+     ctx.fillStyle=colors[v];ctx.fillRect(i%16,i>>4,1,1)
+   })
+   return tile
+ }
+ eagle=emblem(data.eaglePalette.map(code=>nes[code]))
+ goldenEagle=emblem(['','#ae6018','#b44914','#ffcd48'])
  levels=data.levels
  original=structuredClone(levels)
  images=data.tiles.map((pixels,id)=>{
