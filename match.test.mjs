@@ -1,22 +1,24 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Match,index} from './match.ts'
+const stage={number:1,wave:Array(20).fill(128),rules:{columns:[6.5,12.5,.5],carriers:[4,11,18],points:[100,200,300,400],drops:[0,1,2,3,4,5,4,3]}}
 const empty=()=>Array(169).fill(13)
 test('defensa, oleada y modo de exploración',()=>{
  const level=empty()
- const m=new Match(level)
+ const m=new Match(level,stage)
  assert.equal(m.bots.length+m.reserve,20)
  assert.equal(m.walls.size,8)
  assert.equal(m.free(6.5,12.5),false)
- assert.equal(new Match(level,false).walls.size,0)
+ assert.equal(new Match(level,stage,false).walls.size,0)
  assert.deepEqual(level,empty())
 })
-test('un impacto elimina un cuadrante de ladrillo, pero el acero resiste',()=>{
+test('un impacto elimina una franja de ladrillo, pero el acero resiste',()=>{
  const level=empty()
  level[147]=4
- const m=new Match(level)
+ const m=new Match(level,stage)
  m.tick(.05,true);m.tick(.05,false)
- assert.equal(m.walls.size,11)
+ assert.equal(m.damage.size,2)
+ assert.deepEqual([...m.damage.values()],[3,3])
  assert.equal(level[147],4)
  const k=index(4.5,10)
  m.walls.set(k,9)
@@ -24,26 +26,70 @@ test('un impacto elimina un cuadrante de ladrillo, pero el acero resiste',()=>{
  assert.equal(m.walls.get(k),9)
 })
 test('el último enemigo da la victoria',()=>{
- const m=new Match(empty())
- m.reserve=0
+ const m=new Match(empty(),stage)
+ m.reserve=0; m.bots[0].birth=0
  for(const b of [...m.bots])m.hit({...b,hostile:false})
  assert.equal(m.outcome,'VICTORIA')
 })
 test('escudo, pérdida de vidas y derrota',()=>{
- const m=new Match(empty())
+ const m=new Match(empty(),stage)
  const hit=()=>m.hit({...m.player,hostile:true})
  hit();assert.equal(m.lives,3)
  for(let i=0;i<3;i++){m.shield=0;hit()}
  assert.equal(m.outcome,'FIN DE PARTIDA')
- assert.equal(new Match(empty()).lives,3)
+ assert.equal(new Match(empty(),stage).lives,3)
 })
 test('la destrucción de la base termina la partida',()=>{
- const m=new Match(empty())
+ const m=new Match(empty(),stage)
  m.hit({x:6.5,z:12.5,hostile:true})
  assert.equal(m.outcome,'BASE DESTRUIDA')
 })
-test('la oleada avanza y termina la partida si nadie defiende',()=>{
- const game=new Match(empty())
- for(let i=0;i<3600&&!game.outcome;i++)game.tick(1/60,false)
- assert.ok(['BASE DESTRUIDA','FIN DE PARTIDA'].includes(game.outcome))
+test('ritmo, orden y límite de apariciones',()=>{
+ const game=new Match(empty(),stage)
+ const tick=()=>game.tick(1/60,false)
+ game.freeze=2000
+ for(let i=0;i<186;i++)tick()
+ assert.equal(game.bots.length,1)
+ tick()
+ assert.equal(game.bots.length,2)
+ for(let i=0;i<700;i++)tick()
+ assert.equal(game.bots.length,3)
+ game.bots[0].z=4
+ tick()
+ assert.deepEqual(game.bots.map(b=>b.x),[6.5,12.5,.5,6.5])
+ assert.ok(game.bots[3].carrier)
+})
+test('un blindado portador entrega un solo objeto y puntúa al cuarto impacto',()=>{
+ const g=new Match(empty(),{...stage,wave:[224],rules:{...stage.rules,carriers:[1]}})
+ const b=g.bots[0];b.birth=0
+ const hit=()=>g.hit({...b,hostile:false})
+ hit();assert.ok(g.pickup)
+ g.pickup=undefined
+ hit();hit()
+ assert.equal(g.pickup,undefined)
+ assert.equal(g.score,0)
+ hit();assert.equal(g.score,400)
+ assert.equal(g.outcome,'VICTORIA')
+})
+test('seis objetos y caducidad de la protección',()=>{
+ const g=new Match(empty(),stage)
+ g.collect(0);assert.ok(g.shield>10)
+ g.collect(1);assert.equal(g.freeze,640)
+ g.collect(2);assert.equal(g.walls.get(23*26+12),9)
+ g.fort=1;g.tick(1/60,false);assert.equal(g.walls.get(23*26+12),4)
+ g.collect(3);assert.equal(g.power,1)
+ g.bots[0].birth=0;g.collect(4);assert.equal(g.bots.length,0)
+ g.collect(5);assert.equal(g.lives,4)
+ assert.equal(g.score,3000)
+})
+test('disparos opuestos se anulan al cruzarse',()=>{
+ const g=new Match(empty(),stage)
+ g.shots=[{x:2,z:5,dx:1,dz:0,speed:7.5,hostile:false},{x:2.5,z:5,dx:-1,dz:0,speed:7.5,hostile:true}]
+ g.tick(1/60,false)
+ assert.equal(g.shots.length,0)
+})
+test('el modo cenital recorre tres píxeles cada cuatro ciclos',()=>{
+ const g=new Match(empty(),stage)
+ for(let i=0;i<60;i++){g.steer(0,-1);g.tick(1/60,false)}
+ assert.equal(g.player.z,12.5-45/16)
 })

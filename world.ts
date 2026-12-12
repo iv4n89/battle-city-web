@@ -1,14 +1,16 @@
 import * as T from 'three'
-import {Match} from './match'
+import {Match,type Stage} from './match'
+import {enemyFrame,type Sprite} from './classic'
 
-export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void){
- const game=new Match(level,combat)
+function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,game:Match,sprite:Sprite){
+ const combat=game.combat
  const scene=new T.Scene()
  scene.background=new T.Color(0x000000)
  const camera=new T.PerspectiveCamera(76,1,.025,30)
  const cube=new T.BoxGeometry()
- const textures=images.map(image=>{
+ const textures=images.map((image,i)=>{
    const tex=new T.CanvasTexture(image)
+   if(i>=14){tex.repeat.set(.5,.5);tex.offset.y=.5}
    tex.colorSpace=T.SRGBColorSpace
    tex.magFilter=tex.minFilter=T.NearestFilter
    return tex
@@ -28,21 +30,26 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    box(6.5,.32,i,13,.64,.5,edge)
  }
  const walls=new Map<number,T.Mesh>()
- for(const [key,id] of game.walls){
-   const guard=combat&&key>=23*26&&key%26>=11&&key%26<=14
-   const h=id===10?.01:guard?.73:1
-   const mesh=new T.Mesh(cube,materials[id])
-   mesh.position.set(key%26*.5+.25,h/2,Math.floor(key/26)*.5+.25)
-   mesh.scale.set(.5,h,.5)
-   scene.add(mesh);walls.set(key,mesh)
+ function syncWalls(){
+   for(const [key,m] of walls)if(!game.walls.has(key)){scene.remove(m);walls.delete(key)}
+   for(const [key,id] of game.walls){
+     const material=materials[id===4?14+(game.damage.get(key)??15):id]
+     const current=walls.get(key)
+     if(current){current.material=material;continue}
+     const guard=combat&&key>=23*26&&key%26>=11&&key%26<=14
+     const h=id===10?.01:guard?.73:1
+     const mesh=new T.Mesh(cube,material)
+     mesh.position.set(key%26*.5+.25,h/2,Math.floor(key/26)*.5+.25)
+     mesh.scale.set(.5,h,.5)
+     scene.add(mesh);walls.set(key,mesh)
+   }
  }
+ syncWalls()
  level.forEach((id,i)=>{
    if(id!==11&&id!==12)return
    const height=id===11?.16:.01
    box(i%13+.5,height/2,Math.floor(i/13)+.5,1,height,1,materials[id])
  })
- const red=new T.MeshLambertMaterial({color:0xe24531})
- const black=new T.MeshLambertMaterial({color:0x282534})
  const emblem=new T.CanvasTexture(eagle)
  emblem.colorSpace=T.SRGBColorSpace
  emblem.magFilter=emblem.minFilter=T.NearestFilter
@@ -58,39 +65,40 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    sign.position.set(6.5,1.49,12.5)
    scene.add(sign)
  }
- const models=Array.from({length:4},()=>{
-   const group=new T.Group()
-   function part(mat:T.Material,x:number,y:number,z:number,w:number,h:number,d:number){
-     const m=new T.Mesh(cube,mat)
-     m.scale.set(w,h,d);m.position.set(x,y,z);group.add(m)
-   }
-   for(const side of [-1,1]){
-     part(black,side*.225,.14,0,.14,.28,.7)
-     for(let i=-1;i<=1;i++)part(edge,side*.232,.15,i*.22,.15,.15,.12)
-     part(glow,side*.17,.3,-.325,.09,.07,.03)
-   }
-   part(red,0,.27,0,.43,.22,.64)
-   part(black,0,.4,0,.33,.06,.36)
-   part(red,0,.52,0,.42,.19,.4)
-   part(black,0,.52,-.35,.1,.1,.44)
-   part(glow,0,.56,-.21,.16,.03,.03)
-   scene.add(group)
-   return group
+ const sheets=new Map<number,T.CanvasTexture>()
+ const models=Array.from({length:5},()=>{
+   const m=new T.Sprite(new T.SpriteMaterial({alphaTest:.5}))
+   scene.add(m)
+   return m
  })
+ function show(i:number,x:number,z:number,code:number,palette:number){
+   const key=code*4+palette
+   let map=sheets.get(key)
+   if(!map){
+     map=new T.CanvasTexture(sprite(code,palette))
+     map.colorSpace=T.SRGBColorSpace
+     map.magFilter=map.minFilter=T.NearestFilter
+     sheets.set(key,map)
+   }
+   const m=models[i]
+   m.visible=true
+   m.position.set(x,.5,z)
+   m.material.map=map
+ }
  const effects:T.Mesh[]=[]
  function updateScene(){
    const p=game.player
    camera.position.set(p.x,.52,p.z)
    camera.rotation.y=p.yaw
    if(!combat)return
-   if(walls.size!==game.walls.size)for(const [id,m] of walls){
-     if(!game.walls.has(id)){scene.remove(m);walls.delete(id)}
-   }
-   models.forEach((m,i)=>{
-     const bot=game.bots[i]
-     m.visible=!!bot
-     if(bot){m.position.set(bot.x,0,bot.z);m.rotation.y=bot.yaw}
+   syncWalls()
+   for(const model of models)model.visible=false
+   game.bots.forEach((bot,i)=>{
+     const [code,pal]=enemyFrame(game,bot,p.yaw)
+     show(i,bot.x,bot.z,code,pal)
    })
+   const item=game.pickup
+   if(item)show(4,item.x,item.z,0x81+item.kind*4,2)
    let count=0
    function effect(x:number,z:number,size:number,mat:T.Material){
      let m=effects[count++]
@@ -116,40 +124,64 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    renderer.render(scene,camera)
  }
  resize()
- let paused=false
  host.append(renderer.domElement)
+ window.addEventListener('resize',resize)
+ return {
+   draw(){updateScene();renderer.render(scene,camera)},
+   stop(){
+     window.removeEventListener('resize',resize)
+     for(const m of models)m.material.dispose()
+     for(const resource of [cube,...textures,...materials,...sheets.values(),floor,edge,emblem,badge,face,glow,hot,renderer])resource.dispose()
+     renderer.forceContextLoss()
+     renderer.domElement.remove()
+   }
+ }
+}
+export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void,stage:Stage,retro:boolean,sprite:Sprite){
+ const game=new Match(level,stage,combat)
+ game.freeDrive=!retro
+ const scene=retro?undefined:scene3D(host,level,images,eagle,game,sprite)
+ let paused=false
  const keys=new Set<string>()
  const controller=new AbortController()
  const opts={signal:controller.signal}
- window.addEventListener('resize',resize,opts)
+
  window.addEventListener('keydown',e=>{if(!paused)keys.add(e.code)},opts)
  window.addEventListener('keyup',e=>keys.delete(e.code),opts)
  window.addEventListener('blur',()=>keys.clear(),opts)
  const input={x:0,z:0,fire:false,tap:false}
  const axis=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
- let last=performance.now()
- renderer.setAnimationLoop(now=>{
-   const dt=Math.max(0,Math.min(.05,(now-last)/1000))
+ let last=performance.now(),pending=0,raf=0
+ function frame(now:number){
+   raf=requestAnimationFrame(frame)
+   pending+=Math.max(0,Math.min(.2,(now-last)/1000))
    last=now
-   if(paused)return
-   const p=game.player
-   p.yaw+=axis('ArrowLeft','ArrowRight')*dt*2
-   const x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
-   const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
-   const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw)
-   game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
-   game.tick(dt,input.tap||input.fire||keys.has('Space'))
-   input.tap=false
-   updateScene()
-   renderer.render(scene,camera)
+   if(paused){pending=0;return}
+   const dt=1/60
+   while(pending>=dt&&!game.outcome){
+     pending-=dt
+     const p=game.player
+     let x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
+     if(retro){
+       x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')
+       game.steer(x,z)
+     }else{
+       p.yaw+=axis('ArrowLeft','ArrowRight')*dt*2
+       const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
+       const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw)
+       game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
+     }
+     game.tick(dt,input.tap||input.fire||keys.has('Space'))
+     input.tap=false
+   }
+   scene?.draw()
    refresh()
- })
+ }
+ raf=requestAnimationFrame(frame)
  function stop(){
    controller.abort()
-   renderer.setAnimationLoop(null)
-   for(const resource of [cube,...textures,...materials,floor,edge,red,black,emblem,badge,face,glow,hot,renderer])resource.dispose()
-   renderer.forceContextLoss()
-   renderer.domElement.remove()
+   cancelAnimationFrame(raf)
+   scene?.stop()
  }
- return {game,input,stop,pause(value:boolean){paused=value;keys.clear();input.x=input.z=0;input.fire=input.tap=false}}
+ return {game,input,retro,stop,pause(value:boolean){paused=value;keys.clear();input.x=input.z=0;input.fire=input.tap=false}}
 }

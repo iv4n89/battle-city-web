@@ -16,3 +16,25 @@ test('decodifica la ROM local',{skip:!process.env.ROM},()=>{
   assert.ok(tiles[13].every(x=>!x))
   assert.deepEqual(tiles[4].slice(0,8),[2,2,2,2,3,2,2,2])
 })
+test('aplica las 35 oleadas de la ROM al motor',{skip:!process.env.ROM},async()=>{
+  const {Match}=await import('./match.ts')
+  const {levels,rules,waves,sprites,bricks}=extract(readFileSync(process.env.ROM))
+  assert.deepEqual(waves[0],[...Array(18).fill(128),160,160])
+  assert.deepEqual(waves[1].slice(0,6),[224,224,160,160,160,160])
+  assert.deepEqual(rules.columns,[6.5,12.5,.5])
+  assert.deepEqual(rules.points,[100,200,300,400])
+  assert.equal(bricks.length,16)
+  for(const [i,wave] of waves.entries()){
+    const m=new Match(levels[i],{rules,wave,number:i+1})
+    for(let n=0;n<20;n++){
+      if(n)m.spawnNext()
+      const b=m.bots.pop()
+      assert.equal(b.code,wave[n])
+      assert.equal(b.x,rules.columns[n%3])
+      assert.equal(b.carrier,[4,11,18].includes(n+1))
+      assert.equal(b.hp,b.code===224?4:1)
+      for(let j=0;j<32;j+=4)assert.equal(sprites[b.code+j].length,256)
+    }
+    assert.equal(m.reserve,0)
+  }
+})

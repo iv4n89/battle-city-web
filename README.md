@@ -15,7 +15,9 @@ Con la extracción ya hecha, `npm run offline` genera `dist/BattleCity.html` par
 
 ## Primera partida
 
-Selecciona **Jugar**. Defiende la base dorada al sur del mapa y elimina 20 enemigos con tres vidas. El minimapa marca tu posición en turquesa y los rivales en rojo. Los disparos de ambos bandos pueden romper ladrillos y destruir la base. El acero detiene los proyectiles y el agua permite que pasen.
+Selecciona **Clásico 2D** para jugar en el tablero de 208 × 208 píxeles o **Jugar en 3D** para la vista en primera persona. Defiende el águila al sur del mapa y elimina los 20 enemigos. Empiezas con tres vidas. Los disparos de ambos bandos pueden destruir la base. El agua deja pasar los proyectiles. El acero requiere la mejora máxima.
+
+Los enemigos que parpadean sueltan un objeto al recibir el primer impacto. El casco protege, el reloj congela, la pala refuerza la base, la estrella mejora tu tanque, la granada elimina a los rivales activos y el tanque da una vida. Al pasar de nivel conservas vidas, puntos y mejoras.
 
 Cada partida reserva espacio para la base, sus defensas y los puntos de aparición. Los cambios se aplican sobre una copia del nivel. Desde el editor, **Explorar 3D** permite recorrer el terreno sin combate.
 
@@ -26,7 +28,8 @@ La portada, el editor y la pausa se dibujan en el juego. Pulsa **F** o elige **P
 - **Portada** — Usa el ratón, W/S o las flechas verticales. Cambia de nivel con las flechas horizontales y confirma con Enter.
 - **Móvil** — Usa el disco izquierdo para moverte, desliza en la zona libre para girar y pulsa o mantén el botón amarillo para disparar. Para jugar en el teléfono se recomienda abrir el juego servido por HTTPS en horizontal.
 - **Disparo** — Clic izquierdo o barra espaciadora. Puedes mantenerlos pulsados.
-- **Movimiento** — WASD para moverte. Arrastra el ratón o pulsa las flechas horizontales para girar. Pulsa P o el icono de pausa para abrir el menú sin salir de pantalla completa. Esc también puede salir de pantalla completa según el navegador.
+- **Clásico 2D** — Flechas o WASD para moverte en cuatro direcciones. En móvil usa el disco y el botón de disparo.
+- **Primera persona** — WASD para moverte. Arrastra el ratón o pulsa las flechas horizontales para girar. Pulsa P o el icono de pausa para abrir el menú sin salir de pantalla completa. Esc también puede salir de pantalla completa según el navegador.
 - **Editor** — Pinta con el botón izquierdo y borra con el derecho. Con teclado, mueve el cursor con las flechas, selecciona con Q/E, pinta con Espacio y borra con Supr. Usa Av Pág/Re Pág para cambiar de mapa, Mayús+R para restaurar, Enter para explorar y Esc para volver a la portada. Las ediciones se conservan hasta recargar la página.
 
 La fuente Press Start 2P se incluye localmente bajo la licencia SIL OFL 1.1.
@@ -41,8 +44,23 @@ La versión admitida se identifica por SHA-256 en extract.mjs. Cabecera NES 2.0 
 
 - El dibujo de la base inicial en $D37D usa los patrones $C8 y $CA arriba, $C9 y $CB abajo. La rutina que los coloca pone a cero el atributo $23F3. La paleta de fondo 0 en $D565 contiene $0F, $17, $06 y $00. El editor muestra el águila de 16 × 16 con una conversión aproximada a RGB. La celda central inferior está reservada. En 3D se usa el mismo dibujo recoloreado en dorado y repetido sobre el muro para localizar la base.
 
-Si ya habías generado los recursos, vuelve a ejecutar `npm run extract` con tu archivo antes de compilar para incluir el águila.
+Si ya habías generado los recursos, vuelve a ejecutar `npm run extract` con tu archivo antes de compilar para incluir las oleadas, los sprites y las tablas nuevas.
 
-## Alcance
+## Comprobación de las oleadas
 
-La partida usa una IA básica y una oleada común a los 35 mapas. La paleta, los tiempos y el comportamiento de los enemigos son aproximados. La ingeniería inversa cubre los mapas, las piezas de terreno y el águila de la base. El movimiento, las colisiones, el combate y los modelos 3D son implementaciones propias. Quedan pendientes los tipos de enemigo, bonificaciones, sonido y multijugador. Los niveles personalizados pueden dejar zonas inaccesibles.
+Las siguientes direcciones son de CPU. En esta copia, el desplazamiento de archivo se obtiene restando 0xC000 y sumando 16.
+
+| Rutinas o tablas | Qué se ha trasladado |
+| --- | --- |
+| $E42B, $E578, $E3CB, $E4EC | Cuatro cantidades y cuatro tipos por nivel, consumidos en orden. Los grupos pueden repetir tipo o tener longitud cero. |
+| $E363, $E474, $E477 | Salidas centro, derecha e izquierda. Portadores en las posiciones 4, 11 y 18. |
+| $C39C, $DB48 | En solitario, el contador se carga con 190 menos cuatro veces el nivel. Al llegar a cero se intenta crear el siguiente tanque en un hueco libre. |
+| $DA73, $DA7B, $DFB6, $E003 | Parejas de sprites de 8 × 16, dirección, orugas y selección de paleta. |
+| $E7D1, $E8BA, $E8FA, $E9E2 | Daño al blindaje, puntos, tabla de objetos y efectos. |
+| $D725, $D743, $E604, $E910 | Máscaras de cuatro fragmentos de ladrillo, muestreo a ambos lados de la trayectoria y anulación de proyectiles. |
+
+Para contrastar datos tras la extracción, instala py65 1.2.0 en un entorno de desarrollo y ejecuta `python verify.py "/ruta/BattleCity _Japan_.nes"` desde la raíz. El script ejecuta fragmentos aislados del PRG y compara el contador inicial, las coordenadas, el tipo, la marca de objeto y los bits de blindaje de 700 entradas con la extracción. Se omiten las escrituras de vídeo. Las pruebas de Node contrastan las tablas con el motor nativo. El juego distribuido funciona sin Python, py65 ni procesador emulado.
+
+## Límites de la comparación
+
+La verificación cubre la secuencia de aparición. No compara partidas completas fotograma a fotograma. El motor usa pasos de 1/60 s. La navegación de enemigos, la elección aleatoria, algunos tiempos, las colisiones, el deslizamiento en hielo y la animación de efectos aún requieren trabajo. Los obstáculos en una salida pueden retrasar la aparición. La conversión de color es aproximada. El menú, parte de los indicadores y la vista en primera persona son propios. Faltan audio, pantalla de recuento original y multijugador. Las ediciones de mapas pueden dejar zonas inaccesibles.

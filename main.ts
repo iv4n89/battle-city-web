@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import {classic,spriteCache,type Sprite} from './classic'
+import type {Rules} from './match'
 import {explore} from './world'
 import {landscape} from './art'
 import font from '@fontsource/press-start-2p/files/press-start-2p-latin-400-normal.woff2?inline'
@@ -17,6 +19,10 @@ let screen:Screen='title', focus=0, level=0, brush=4, cell=84
 let w=0,h=0,portrait=false,bg:HTMLCanvasElement
 let levels:number[][]=[],original:number[][]=[],images:HTMLCanvasElement[]=[]
 let eagle:HTMLCanvasElement, goldenEagle:HTMLCanvasElement
+let rules:Rules,waves:number[][],sprite:Sprite
+const field=document.createElement('canvas')
+field.width=field.height=208
+const pixels=field.getContext('2d')!
 let world:ReturnType<typeof explore>|undefined
 let targets:Target[]=[], options:Action[]=[]
 let boardX=0,boardY=0,painting=false,message='',until=0
@@ -51,13 +57,19 @@ function goto(next:Screen){
 function leave(next:Screen){
  world?.stop();world=undefined;goto(next)
 }
-function play(combat=false){
+function play(combat=false,retro=false,advance=false){
+ const previous=advance?world?.game:undefined
  world?.stop();world=undefined
  try{
    world=explore(document.body,levels[level],images,goldenEagle,combat,()=>{
      if(world?.game.outcome)goto('result')
      else draw()
-   })
+   },{rules,wave:waves[level],number:level+1},retro,sprite)
+   if(previous){
+     world.game.score=previous.score
+     world.game.lives=previous.lives
+     world.game.power=previous.power
+   }
    goto('play')
  }
  catch(err){console.error(err);goto('title');notify(err instanceof Error && err.message.startsWith('Deja')?'DEJA UNA CASILLA LIBRE':'WEBGL 2 NO DISPONIBLE')}
@@ -102,12 +114,13 @@ function title(){
  }
  if(!levels.length){text(message?'ERROR DE CARGA':'CARGANDO...',x,y+112);return}
  menu(x+23,y+109,[
-   ['JUGAR',()=>play(true)],
+   ['CLÁSICO 2D',()=>play(true,true)],
+   ['JUGAR EN 3D',()=>play(true)],
    ['NIVEL  < '+number()+' >',()=>change(1)],
    ['EDITOR DE NIVELES',()=>goto('editor')],
    [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full]
  ])
- targets.push({x:x+73,y:y+124,w:20,h:19,action:()=>change(-1),index:1})
+ targets.push({x:x+73,y:y+145,w:20,h:19,action:()=>change(-1),index:2})
  if(!portrait){
    text(touch?'TOCA PARA ELEGIR':'W/S ELEGIR  ENTER ACEPTAR',x,h-18,muted)
    if(!touch)text('F PANTALLA COMPLETA',w-14,h-18,muted,8,'right')
@@ -168,7 +181,7 @@ function control(e:PointerEvent,x:number,y:number){
  if(finger.kind==='move'){
    const dx=x-56,dz=y-h+58,scale=Math.max(29,Math.hypot(dx,dz))
    input.x=dx/scale;input.z=dz/scale
- }else if(finger.kind==='aim'){
+ }else if(finger.kind==='aim'&&!world.retro){
    game.player.yaw-=(e.clientX-finger.last)*3.6/innerWidth
    finger.last=e.clientX
  }
@@ -188,16 +201,35 @@ function hud(){
  function disc(x:number,y:number,r:number,color:string){
    c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()
  }
- if(game.combat){
+ if(world.retro){
+   classic(pixels,game,levels[level],images,eagle,sprite)
+   const size=Math.floor(Math.min(h-(touch&&portrait?142:24),w-(touch&&!portrait?232:64)))
+   const x=Math.floor((w-size-38)/2),y=Math.floor((h-size-(portrait&&touch?114:0))/2)
+   rect(0,0,w,h,'#747474')
+   c.drawImage(field,x,y,size,size)
+   const side=x+size+7
+   for(let i=0;i<game.reserve;i++){
+     const a=side+i%2*9,b=y+12+Math.floor(i/2)*9
+     rect(a,b,7,5,'#000');rect(a+3,b+5,1,2,'#000')
+     rect(a+2,b+1,3,2,'#747474')
+   }
+   text('1P',side,y+110,dark)
+   c.drawImage(sprite(0,0),side,y+120,10,10)
+   text(String(game.lives-1),side+12,y+122,dark)
+   rect(side,y+143,1,16,dark);rect(side+1,y+143,14,9,'#b52f10')
+   text(number(),side,y+162,dark)
+   text(String(game.score),side+21,y+185,dark,8,'right')
+ }else if(game.combat){
    const {player:p}=game
    rect(10,10,58,58,'#100e21ce')
    for(const [id,tile] of game.walls)rect(13+id%26*2,13+Math.floor(id/26)*2,2,2,tile===4?'#935046':tile===10?'#467abb':'#afacbc')
    rect(37,61,4,4,gold)
+   if(game.pickup)rect(11+game.pickup.x*4,11+game.pickup.z*4,4,4,'#ff85ed')
    for(const b of game.bots)rect(12+b.x*4,12+b.z*4,3,3,'#ff4242')
    rect(12+p.x*4,12+p.z*4,3,3,'#55ffdd')
    rect(12+p.x*4-Math.sin(p.yaw)*4,12+p.z*4-Math.cos(p.yaw)*4,2,2,white)
-   rect(72,10,105,34,'#100e21ce')
-   text('VIDAS '+game.lives,78,16,game.shield>0?'#64ffe2':gold)
+   rect(72,10,128,34,'#100e21ce')
+   text('VIDAS '+game.lives+' '+game.score,78,16,game.shield>0?'#64ffe2':gold)
    text('ENEMIGOS '+(game.reserve+game.bots.length),78,30)
    for(const d of [-9,4]){
      rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
@@ -237,9 +269,9 @@ function draw(){
    rect(0,0,w,h,'#100e21dc')
    const won=world.game.outcome==='VICTORIA'
    text(world.game.outcome,w/2,h/2-56,gold,16,'center')
-   text('NIVEL '+number(),w/2,h/2-26,white,8,'center')
+   text('NIVEL '+number()+'   '+world.game.score+' PTS',w/2,h/2-26,white,8,'center')
    menu(Math.round(w/2)-58,Math.round(h/2),[
-     [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{if(won)change(1);play(true)}],
+     [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{const retro=world?.retro;if(won)change(1);play(true,retro,won)}],
      ['MENÚ PRINCIPAL',()=>leave('title')]])
  }
  if(screen==='pause'){
@@ -248,7 +280,7 @@ function draw(){
    text('PAUSA',w/2,y,gold,16,'center')
    menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>leave('editor')],
      [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],['MENÚ PRINCIPAL',()=>leave('title')]])
-   text(touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD  MOVER     < >  GIRAR',w/2,y+133,muted,8,'center')
+   text(world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD  MOVER     < >  GIRAR',w/2,y+133,muted,8,'center')
    text(world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
  }
  if(message && performance.now()<until){
@@ -317,8 +349,9 @@ async function start(){
  document.fonts.add(await face.load())
  const response=await fetch(document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json')
  if(!response.ok || !response.headers.get('content-type')?.includes('json'))throw Error('Datos ausentes')
- const data:{levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await response.json()
- if(!data.eagle)throw Error('Vuelve a ejecutar npm run extract')
+ const data:{rules:Rules,bricks:number[][],waves:number[][],sprites:Record<number,number[]>,levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await response.json()
+ if(!data.rules)throw Error('Vuelve a ejecutar npm run extract')
+ rules=data.rules;waves=data.waves;sprite=spriteCache(data.sprites,rules.palettes)
  const nes:Record<number,string>={0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666'}
  function emblem(colors:string[]){
    const tile=document.createElement('canvas')
@@ -334,12 +367,12 @@ async function start(){
  goldenEagle=emblem(['','#ae6018','#b44914','#ffcd48'])
  levels=data.levels
  original=structuredClone(levels)
- images=data.tiles.map((pixels,id)=>{
+ images=data.tiles.concat(data.bricks).map((pixels,id)=>{
    const tile=document.createElement('canvas')
    tile.width=tile.height=16
    const ctx=tile.getContext('2d')!
    pixels.forEach((v,i)=>{
-     ctx.fillStyle=palettes[id<5?0:id<10?3:id===10?1:id===11?2:3][v]
+     ctx.fillStyle=palettes[id>=14||id<5?0:id<10?3:id===10?1:id===11?2:3][v]
      ctx.fillRect(i%16,i>>4,1,1)
    })
    return tile

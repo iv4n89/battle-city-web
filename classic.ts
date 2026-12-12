@@ -1,0 +1,57 @@
+import type {Match,Bot} from './match'
+export type Sprite=(code:number,palette:number)=>HTMLCanvasElement
+
+// $DFB6 selects a palette, $DA73 indexes direction and the two tread phases.
+export function enemyFrame(game:Match,b:Bot,relative=0){
+ const f=game.frame
+ if(b.birth)return [0xa1+4*Math.floor(Math.abs(7-Math.floor((56-b.birth)/2)%14)/2),3]
+ const palette=b.carrier?2+((f>>3)&1):game.stage.rules.colors[(b.hp-1)+4*(f&1)]
+ const direction=Math.round((b.yaw-relative)*2/Math.PI)&3
+ return [b.code+direction*8+(game.freeze?0:(f&4)),palette]
+}
+export function spriteCache(patterns:Record<number,number[]>,palette:number[]):Sprite{
+ const rgb:Record<number,string>={0x18:'#ac7c00',0x27:'#fcb044',0x38:'#fce4a0',
+   0x0a:'#005200',0x1b:'#00a844',0x3b:'#a0f4bd',0x0c:'#004058',0x10:'#adadad',
+   0x20:'#fff',0x04:'#440064',0x16:'#df3018'}
+ const cache=new Map<number,HTMLCanvasElement>()
+ return (code,pal)=>{
+   const key=code*4+pal
+   let tile=cache.get(key)
+   if(!tile){
+     tile=document.createElement('canvas')
+     tile.width=tile.height=16
+     const ctx=tile.getContext('2d')!
+     patterns[code].forEach((v,i)=>{
+       if(!v)return
+       ctx.fillStyle=rgb[palette[4*pal+v]]
+       ctx.fillRect(i%16,i>>4,1,1)
+     })
+     cache.set(key,tile)
+   }
+   return tile
+ }
+}
+export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,sprite:Sprite){
+ const {player:p,frame:f}=game
+ c.fillStyle='#000';c.fillRect(0,0,208,208)
+ const layer=(id:number)=>level.forEach((v,i)=>{
+   if(v===id)c.drawImage(images[id],i%13*16,Math.floor(i/13)*16)
+ })
+ layer(12)
+ for(const [k,id] of game.walls)c.drawImage(images[id===4?14+(game.damage.get(k)??15):id],0,0,8,8,k%26*8,Math.floor(k/26)*8,8,8)
+ c.drawImage(eagle,96,192)
+ function draw(x:number,z:number,code:number,pal:number){
+   c.drawImage(sprite(code,pal),Math.round(x*16)-8,Math.round(z*16)-8)
+ }
+ for(const bot of game.bots){
+   const [code,pal]=enemyFrame(game,bot)
+   draw(bot.x,bot.z,code,pal)
+ }
+ draw(p.x,p.z,game.power*32+(Math.round(p.yaw*2/Math.PI)&3)*8+game.tread,0)
+ if(game.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
+ c.fillStyle='#fff'
+ for(const s of game.shots)c.fillRect(Math.round(s.x*16)-1,Math.round(s.z*16)-1,3,3)
+ layer(11)
+ for(const s of game.sparks)draw(s.x,s.z,0xf1+4*Math.min(2,Math.floor(s.time*12)),3)
+ if(game.pickup&&(f&8))draw(game.pickup.x,game.pickup.z,0x81+game.pickup.kind*4,2)
+}
