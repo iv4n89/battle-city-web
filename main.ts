@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {Sound,type Track} from './sound'
 import {classic,spriteCache,type Sprite} from './classic'
 import type {Rules} from './match'
 import {explore} from './world'
@@ -7,6 +8,7 @@ import font from '@fontsource/press-start-2p/files/press-start-2p-latin-400-norm
 import license from '@fontsource/press-start-2p/LICENSE?raw'
 
 document.head.append(document.createComment(license))
+const sound=new Sound()
 const canvas=document.querySelector('canvas')!
 const c=canvas.getContext('2d')!
 const gold='#ffcc54', white='#fff2d6', dark='#100e21', muted='#baaec9'
@@ -48,27 +50,52 @@ function notify(value:string){
  message=value;until=performance.now()+2400
  setTimeout(draw,2450);draw()
 }
+let tally=0
+let tallyStart=0,lastCount=0
+function animateTally(now:number){
+ if(screen!=='result'||!world)return
+ const elapsed=Math.floor((now-tallyStart)*60/1000)
+ if(elapsed!==tally){tally=elapsed;draw()}
+ if(tally<370)requestAnimationFrame(animateTally)
+}
 function goto(next:Screen){
+ if(next==='pause'){sound.clear();sound.play(0)}
+ if(next==='result'&&world){
+   tally=lastCount=0;tallyStart=performance.now()
+   requestAnimationFrame(animateTally)
+   if(world.game.outcome==='VICTORIA')sound.clear()
+   else{sound.clear();sound.play(7,24,25,26)}
+ }
  screen=next;focus=0;message='';painting=false
  fingers.clear()
  world?.pause(next!=='play')
  draw()
 }
 function leave(next:Screen){
+ sound.clear()
  world?.stop();world=undefined;goto(next)
 }
 function play(combat=false,retro=false,advance=false){
+ sound.clear()
+ sound.unlock()
  const previous=advance?world?.game:undefined
  world?.stop();world=undefined
  try{
    world=explore(document.body,levels[level],images,goldenEagle,combat,()=>{
      if(world?.game.outcome)goto('result')
-     else draw()
+     else{
+       if(world?.game.combat)sound.motor(world.moving())
+       draw()
+     }
    },{rules,wave:waves[level],number:level+1},retro,sprite)
    if(previous){
      world.game.score=previous.score
      world.game.lives=previous.lives
      world.game.power=previous.power
+   }
+   if(combat){
+     world.game.sound=id=>sound.play(id)
+     sound.play(1,2,3)
    }
    goto('play')
  }
@@ -266,11 +293,29 @@ function draw(){
    targets.push({x,y:10,w:24,h:22,action:()=>goto('pause')})
  }
  if(screen==='result'&&world){
-   rect(0,0,w,h,'#100e21dc')
-   const won=world.game.outcome==='VICTORIA'
-   text(world.game.outcome,w/2,h/2-56,gold,16,'center')
-   text('NIVEL '+number()+'   '+world.game.score+' PTS',w/2,h/2-26,white,8,'center')
-   menu(Math.round(w/2)-58,Math.round(h/2),[
+   rect(0,0,w,h,'#000')
+   const game=world.game,won=game.outcome==='VICTORIA'
+   const x=Math.round(w/2),y=Math.round(h/2)-121
+   text(game.outcome,x,y,won?gold:'#fa6342',12,'center')
+   text('STAGE '+number(),x,y+22,white,8,'center')
+   text('I-PLAYER',x-86,y+40,'#fa6342')
+   text(String(game.score),x+84,y+40,gold,8,'right')
+   let start=32,count=0
+   game.kills.forEach((amount,i)=>{
+     const row=y+60+24*i
+     c.drawImage(sprite(0x80+32*i,2),x+63,row)
+     if(tally>=start){
+       const seen=Math.min(amount,1+Math.floor((tally-start)/9))
+       count+=seen
+       text(String(seen*rules.points[i])+' PTS',x-9,row+4,white,8,'right')
+       text(String(seen)+' <',x+52,row+4,white,8,'right')
+     }
+     start+=9*(amount+1)+21
+   })
+   if(count>lastCount){sound.play(19,20);lastCount=count}
+   rect(x-86,y+157,172,1,white)
+   if(tally>=start+9)text('TOTAL  '+count,x,y+165,white,8,'center')
+   menu(x-58,y+194,[
      [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{const retro=world?.retro;if(won)change(1);play(true,retro,won)}],
      ['MENÚ PRINCIPAL',()=>leave('title')]])
  }
@@ -279,7 +324,8 @@ function draw(){
    const x=Math.round(w/2)-74,y=Math.round(h/2)-77
    text('PAUSA',w/2,y,gold,16,'center')
    menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>leave('editor')],
-     [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],['MENÚ PRINCIPAL',()=>leave('title')]])
+     [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],
+     [sound.muted?'SONIDO  OFF':'SONIDO  ON',()=>{sound.toggle();draw()}],['MENÚ PRINCIPAL',()=>leave('title')]])
    text(world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD  MOVER     < >  GIRAR',w/2,y+133,muted,8,'center')
    text(world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
  }
@@ -312,6 +358,7 @@ canvas.oncontextmenu=e=>e.preventDefault()
 window.onkeydown=e=>{
  if(e.ctrlKey||e.altKey||e.metaKey)return
  const k=e.code
+ if(k==='KeyM'&&!e.repeat){sound.toggle();draw();return}
  if(k==='KeyF'&&!e.repeat){full();return}
  if(!levels.length)return
  if(k==='Space'||k.startsWith('Arrow'))e.preventDefault()
@@ -349,8 +396,9 @@ async function start(){
  document.fonts.add(await face.load())
  const response=await fetch(document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json')
  if(!response.ok || !response.headers.get('content-type')?.includes('json'))throw Error('Datos ausentes')
- const data:{rules:Rules,bricks:number[][],waves:number[][],sprites:Record<number,number[]>,levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await response.json()
- if(!data.rules)throw Error('Vuelve a ejecutar npm run extract')
+ const data:{tracks:Track[],rules:Rules,bricks:number[][],waves:number[][],sprites:Record<number,number[]>,levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await response.json()
+ if(!data.tracks)throw Error('Vuelve a ejecutar npm run extract')
+ sound.tracks=data.tracks
  rules=data.rules;waves=data.waves;sprite=spriteCache(data.sprites,rules.palettes)
  const nes:Record<number,string>={0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666'}
  function emblem(colors:string[]){

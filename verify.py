@@ -33,3 +33,67 @@ for level, wave in enumerate(data["waves"], 1):
         assert ram[0xaa] == code + (4 if carrier else 3 if code == 224 else 0)
     assert not any(ram[0x8b:0x8f])
 print("35 oleadas y 700 apariciones verificadas contra las rutinas 6502")
+
+# Compare individual decisions under the same random input. The original RNG
+# samples live RAM, so this is not a replay of an entire match.
+import subprocess
+cases = []
+def decision(start, endings, byte):
+    cpu.pc = start
+    cpu.sp = 0xff
+    for _ in range(160):
+        if cpu.pc in endings:
+            return ram[0xa2]
+        if cpu.pc == 0xd44d:
+            cpu.a = byte
+            cpu.pc = cpu.stPopWord() + 1
+        else:
+            cpu.step()
+    raise RuntimeError(hex(cpu.pc))
+
+ram[0xa0] = 0xa0
+ram[0xa1] = 0
+cpu.x = 2
+for level in range(1,36):
+    ram[0x84] = 190-4*level
+    for clock in range(256):
+        ram[0x0a] = clock
+        ram[0xa2] = 0xa0 | (clock&3)
+        result = decision(0xde72, [0xe42a,0xde8d], clock)
+        cases.append(['target',level,clock,clock&3,clock,result])
+for dz in [-1,0,1]:
+    for dx in [-1,0,1]:
+        for bit in [0,1]:
+            ram[0x92],ram[0x9a] = 120,120
+            ram[0x71],ram[0x72] = 120+dx*16,120+dz*16
+            cases.append(['aim',dx,dz,bit,decision(0xdd9c,[0xdda1],bit)])
+for direction in range(4):
+    for aligned in [False,True]:
+        for byte in range(4):
+            ram[0xa2] = 0xa0|direction
+            ram[0x92],ram[0x9a] = (120 if aligned else 121),120
+            ram[0x5a] = 2
+            cases.append(['blocked',direction,aligned,byte,decision(0xdd11,[0xdd2f,0xdd47],byte)])
+subprocess.run(['node','--experimental-strip-types','verify-ai.mjs'],input=json.dumps(cases),text=True,check=True)
+
+# Compare the synthesized score data with the NES driver's internal channel
+# buffer on each tick, before hardware mixing and envelope processing.
+frames=0
+for track_id,track in enumerate(data['tracks']):
+    ram[:0x800]=[0]*0x800
+    ram[0x300+track_id]=1
+    pos=0x31c+8*track_id
+    for duration,control,sweep,low,high in track['notes']:
+        for tick in range(duration):
+            cpu.pc=0xea7e
+            cpu.sp=0xff
+            for _ in range(4096):
+                if cpu.pc==0xeb41:
+                    break
+                cpu.step()
+            else:
+                raise RuntimeError(hex(cpu.pc))
+            assert ram[pos:pos+5]==[track['channel']+(4 if tick else 0),control,sweep,low,high], (track_id,tick,ram[pos:pos+5])
+            assert ram[pos+7]==duration-tick
+            frames+=1
+print(f'{frames} ticks de audio verificados en {len(data["tracks"])} secuencias')

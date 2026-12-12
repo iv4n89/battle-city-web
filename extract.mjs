@@ -1,3 +1,4 @@
+import {readTracks} from './music.mjs'
 import {readFileSync, mkdirSync, writeFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
 import {pathToFileURL} from 'node:url'
@@ -42,6 +43,7 @@ export function extract(rom) {
     sprites[code]=sprite(code)
   const bricks=Array.from({length:16},(_,i)=>decode([i,i,i,i]))
   const rules={
+    directions:Array.from(rom.subarray(0x2496,0x24a8)),
     columns:[1,2,0].map(i=>(rom[0x2484+i]-16)/16),
     points:Array.from(rom.subarray(0x28ca,0x28ce),b=>(b>>4)*100),
     carriers:[0x23a6,0x23aa,0x23ae].map(i=>21-rom[i]),
@@ -49,7 +51,7 @@ export function extract(rom) {
     colors:Array.from(rom.subarray(0x2013,0x201b)),
     palettes:Array.from(rom.subarray(0x1565,0x1575))
   }
-  return {levels,tiles,eagle,eaglePalette,waves,sprites,rules,bricks}
+  return {levels,tiles,eagle,eaglePalette,waves,sprites,rules,bricks,tracks:readTracks(rom)}
 }
 if(import.meta.url===pathToFileURL(process.argv[1]).href){
   const data=extract(readFileSync(process.argv[2]))

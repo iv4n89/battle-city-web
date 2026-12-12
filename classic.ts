@@ -7,7 +7,7 @@ export function enemyFrame(game:Match,b:Bot,relative=0){
  if(b.birth)return [0xa1+4*Math.floor(Math.abs(7-Math.floor((56-b.birth)/2)%14)/2),3]
  const palette=b.carrier?2+((f>>3)&1):game.stage.rules.colors[(b.hp-1)+4*(f&1)]
  const direction=Math.round((b.yaw-relative)*2/Math.PI)&3
- return [b.code+direction*8+(game.freeze?0:(f&4)),palette]
+ return [b.code+direction*8+b.tread,palette]
 }
 export function spriteCache(patterns:Record<number,number[]>,palette:number[]):Sprite{
  const rgb:Record<number,string>={0x18:'#ac7c00',0x27:'#fcb044',0x38:'#fce4a0',

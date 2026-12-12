@@ -1,7 +1,8 @@
+import {advance} from './ai.ts'
 export type Point={x:number,z:number}
-export type Rules={columns:number[],points:number[],carriers:number[],drops:number[],colors:number[],palettes:number[]}
+export type Rules={directions:number[],columns:number[],points:number[],carriers:number[],drops:number[],colors:number[],palettes:number[]}
 export type Stage={rules:Rules,wave:number[],number:number}
-export type Bot=Point & {yaw:number,turn:number,code:number,hp:number,carrier:boolean,birth:number}
+export type Bot=Point & {yaw:number,state:number,slot:number,tread:number,code:number,hp:number,carrier:boolean,birth:number}
 type Shot=Point & {dx:number,dz:number,hostile:boolean,speed:number,owner:Point}
 export const index=(x:number,z:number)=>Math.floor(z*2)*26+Math.floor(x*2)
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z)
@@ -23,6 +24,11 @@ export class Match {
  freeDrive=false
  combat:boolean
  stage:Stage
+ ice=new Set<number>()
+ slide=0
+ sound:(id:number)=>void=()=>{}
+ random=()=>Math.floor(Math.random()*256)
+ kills=[0,0,0,0]
  score=0
  frame=0
  tread=0
@@ -34,6 +40,7 @@ export class Match {
    this.stage=stage
    this.combat=combat
    level.forEach((id,i)=>{
+     if(id===12)this.ice.add(i)
      if(id>10)return
      for(let j=0;j<4;j++){
        const a=j%2,b=j>>1
@@ -71,7 +78,8 @@ export class Match {
    const code=wave[this.spawn++]
    const carrier=rules.carriers.includes(this.spawn)
    if(carrier)this.pickup=undefined
-   this.bots.push({x,z:.5,yaw:Math.PI,turn:2,code,carrier,hp:code===224?4:1,birth:56})
+   const slot=[5,4,3,2].find(i=>!this.bots.some(b=>b.slot===i))!
+   this.bots.push({x,z:.5,yaw:Math.PI,state:0xa2,slot,tread:0,code,carrier,hp:code===224?4:1,birth:56})
    this.reserve--
    this.cooldown=190-4*number
  }
@@ -82,15 +90,18 @@ export class Match {
      if(Math.abs(x-this.player.x)<.75&&Math.abs(z-this.player.z)<.75)continue
      choices.push({x,z})
    }
+   this.sound(9)
    this.pickup={...choices[Math.floor(Math.random()*choices.length)],kind:drops[Math.floor(Math.random()*8)]}
  }
  collect(kind:number){
+   const phase=this.frame&63
    this.pickup=undefined
    this.score+=500
+   this.sound(6)
    switch(kind){
-     case 0:this.shield=640/60;break
-     case 1:this.freeze=640;break
-     case 2:this.protect(9);this.fort=1280;break
+     case 0:this.shield=(640-phase)/60;break
+     case 1:this.freeze=640-phase;break
+     case 2:this.protect(9);this.fort=1280-phase;break
      case 3:this.power=Math.min(3,this.power+1);break
      case 4:
        this.bots=this.bots.filter(b=>{
@@ -100,7 +111,7 @@ export class Match {
        })
        if(!this.bots.length&&!this.reserve)this.outcome='VICTORIA'
        break
-     case 5:this.lives++;break
+     case 5:this.lives++;this.sound(4);this.sound(5);break
    }
  }
  free(x:number,z:number,r=this.combat?.499:.21){
@@ -110,8 +121,17 @@ export class Match {
    return !this.combat||distance({x,z},base)>.62
  }
  steer(x:number,z:number){
-   if(Math.max(Math.abs(x),Math.abs(z))<.2)return
+   if((this.frame&3)===2)return
    const p=this.player
+   const onIce=this.ice.has(Math.floor(p.z)*13+Math.floor(p.x))
+   const idle=Math.max(Math.abs(x),Math.abs(z))<.2
+   if(onIce&&this.slide&&(idle||this.slide>=16)){
+     this.slide--
+     this.move(p,-Math.round(Math.sin(p.yaw))/16,-Math.round(Math.cos(p.yaw))/16)
+     return
+   }
+   if(idle)return
+   if(onIce&&!this.slide){this.slide=28;this.sound(16)}
    if(Math.abs(x)>Math.abs(z)){x=Math.sign(x);z=0}
    else{z=Math.sign(z);x=0}
    const yaw=Math.atan2(-x,-z)
@@ -121,7 +141,7 @@ export class Match {
      if(this.free(a,b)){p.x=a;p.z=b}
    }
    p.yaw=yaw
-   if((this.frame&3)!==2&&this.move(p,x/16,z/16))this.tread^=4
+   if(this.move(p,x/16,z/16))this.tread^=4
  }
  move(p:Point,dx:number,dz:number){
    const radius=this.freeDrive&&p===this.player?.29:undefined
@@ -135,6 +155,7 @@ export class Match {
  }
  fire(p:Point & {yaw:number},hostile:boolean){
    const speed=(hostile?(p as Bot).code===192:this.power>0)?15:7.5
+   if(!hostile)this.sound(15)
    this.shots.push({x:p.x,z:p.z,dx:-Math.sin(p.yaw),dz:-Math.cos(p.yaw),hostile,speed,owner:p})
  }
  hit(s:Shot){
@@ -161,21 +182,29 @@ export class Match {
        blocked=true
      }
    }
-   if(blocked)return true
-   if(distance(s,base)<.43){this.outcome='BASE DESTRUIDA';return true}
+   if(blocked){
+     if(!s.hostile)this.sound(this.walls.get(index(x,z))===9?13:12)
+     return true
+   }
+   if(distance(s,base)<.43){this.sound(7);this.sound(11);this.outcome='BASE DESTRUIDA';return true}
    if(s.hostile){
      if(distance(s,this.player)>.29)return false
      if(this.shield<=0){
+       this.sound(7);this.sound(8)
+       this.slide=0
        if(--this.lives===0)this.outcome='FIN DE PARTIDA'
        Object.assign(this.player,{x:4.5,z:12.5,yaw:0})
-       this.power=0;this.shield=192/60
+       this.power=0;this.shield=(192-(this.frame&63))/60
      }
    }else{
      const victim=this.bots.find(b=>!b.birth&&distance(s,b)<.45)
      if(!victim)return false
      if(victim.carrier){this.drop();victim.carrier=false}
-     if(--victim.hp>0)return true
-     this.score+=this.stage.rules.points[(victim.code-128)/32]
+     if(--victim.hp>0){this.sound(14);return true}
+     this.sound(10)
+     const type=(victim.code-128)/32
+     this.kills[type]++
+     this.score+=this.stage.rules.points[type]
      this.bots.splice(this.bots.indexOf(victim),1)
      if(!this.bots.length&&!this.reserve)this.outcome='VICTORIA'
    }
@@ -184,8 +213,12 @@ export class Match {
  tick(dt:number,shoot:boolean){
    if(!this.combat||this.outcome)return
    this.frame++
-   this.shield-=dt;this.reload-=dt
-   if(this.fort&&!--this.fort)this.protect(4)
+   this.shield=Math.max(0,Math.round(this.shield*60-1)/60);this.reload-=dt
+   if(this.fort){
+     this.fort--
+     if(!this.fort)this.protect(4)
+     else if(this.fort<=192&&!(this.frame&15))this.protect(this.frame&16?9:4)
+   }
    if(this.freeze)this.freeze--
    if(this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
    this.sparks=this.sparks.filter(f=>(f.time-=dt)>0)
@@ -194,23 +227,20 @@ export class Match {
    }
    if(this.cooldown>0)this.cooldown--
    else if(this.reserve&&this.bots.length<4)this.spawnNext()
+   const clock=(this.frame>>6)&255
    for(const b of this.bots){
      if(b.birth){b.birth--;continue}
      if(this.freeze)continue
-     b.turn-=dt
-     const near=distance(b,this.player)<4
-     const goal=near?this.player:base
-     const angle=Math.atan2(b.x-goal.x,b.z-goal.z)
-     const aligned=Number.isInteger(b.x*2)&&Number.isInteger(b.z*2)
-     if(aligned&&(b.turn<=0||Math.random()<1/16)){
-       b.yaw=Math.round(angle/(Math.PI/2))*Math.PI/2
-       b.turn=1.6
+     // $DC25 gives fast tanks a turn every frame; others alternate by slot.
+     if(b.code===0xa0||((this.frame^b.slot)&1)){
+       b.state=advance(b.state,b,this.player,this.stage.number,clock,this.stage.rules.directions,
+         this.random,(dx,dz)=>{
+           b.tread^=4
+           return this.move(b,dx,dz)
+         })
+       b.yaw=(b.state&3)*Math.PI/2
      }
-     if(Math.random()<1/32&&!this.shots.some(s=>s.owner===b))this.fire(b,true)
-     const step=(b.code===160?60:30)*dt/16
-     if(!this.move(b,-Math.round(Math.sin(b.yaw))*step,-Math.round(Math.cos(b.yaw))*step)){
-       b.yaw+=aligned?Math.PI/2:Math.PI;b.turn=.55
-     }
+     if(!(this.random()&31)&&!this.shots.some(s=>s.owner===b))this.fire(b,true)
    }
    this.shots=this.shots.filter(s=>{
      const speed=s.speed

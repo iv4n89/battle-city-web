@@ -38,3 +38,15 @@ test('aplica las 35 oleadas de la ROM al motor',{skip:!process.env.ROM},async()=
     assert.equal(m.reserve,0)
   }
 })
+test('audio extraído y síntesis PCM',{skip:!process.env.ROM},async()=>{
+ const {synthesize}=await import('./sound.ts')
+ const {tracks}=extract(readFileSync(process.env.ROM))
+ assert.equal(tracks.length,28)
+ assert.deepEqual(tracks.filter(t=>t.loop).map(t=>tracks.indexOf(t)),[17,18])
+ for(const [id,t] of tracks.entries()){
+   const samples=synthesize(t)
+   if(id>=1&&id<=3)assert.equal(samples.length,264*800)
+   assert.ok(samples.every(v=>Number.isFinite(v)&&Math.abs(v)<1))
+   assert.ok(samples.some(v=>Math.abs(v)>.001),'silencio en pista '+id)
+ }
+})

@@ -25,6 +25,7 @@ Cada partida reserva espacio para la base, sus defensas y los puntos de aparici�
 
 La portada, el editor y la pausa se dibujan en el juego. Pulsa **F** o elige **Pantalla completa** en el menú. El navegador requiere una interacción para ocultar sus barras.
 
+- **Sonido** — Pulsa M o usa la opción de sonido en pausa. Web Audio se activa al iniciar una partida.
 - **Portada** — Usa el ratón, W/S o las flechas verticales. Cambia de nivel con las flechas horizontales y confirma con Enter.
 - **Móvil** — Usa el disco izquierdo para moverte, desliza en la zona libre para girar y pulsa o mantén el botón amarillo para disparar. Para jugar en el teléfono se recomienda abrir el juego servido por HTTPS en horizontal.
 - **Disparo** — Clic izquierdo o barra espaciadora. Puedes mantenerlos pulsados.
@@ -44,9 +45,9 @@ La versión admitida se identifica por SHA-256 en extract.mjs. Cabecera NES 2.0 
 
 - El dibujo de la base inicial en $D37D usa los patrones $C8 y $CA arriba, $C9 y $CB abajo. La rutina que los coloca pone a cero el atributo $23F3. La paleta de fondo 0 en $D565 contiene $0F, $17, $06 y $00. El editor muestra el águila de 16 × 16 con una conversión aproximada a RGB. La celda central inferior está reservada. En 3D se usa el mismo dibujo recoloreado en dorado y repetido sobre el muro para localizar la base.
 
-Si ya habías generado los recursos, vuelve a ejecutar `npm run extract` con tu archivo antes de compilar para incluir las oleadas, los sprites y las tablas nuevas.
+Si ya habías generado los recursos, vuelve a ejecutar `npm run extract` con tu archivo antes de compilar para incluir las oleadas, los sprites, las tablas de dirección y la música.
 
-## Comprobación de las oleadas
+## Comparación con el cartucho
 
 Las siguientes direcciones son de CPU. En esta copia, el desplazamiento de archivo se obtiene restando 0xC000 y sumando 16.
 
@@ -58,9 +59,21 @@ Las siguientes direcciones son de CPU. En esta copia, el desplazamiento de archi
 | $DA73, $DA7B, $DFB6, $E003 | Parejas de sprites de 8 × 16, dirección, orugas y selección de paleta. |
 | $E7D1, $E8BA, $E8FA, $E9E2 | Daño al blindaje, puntos, tabla de objetos y efectos. |
 | $D725, $D743, $E604, $E910 | Máscaras de cuatro fragmentos de ladrillo, muestreo a ambos lados de la trayectoria y anulación de proyectiles. |
+| $DC18, $DC52, $DC7C, $DD11 | Avance por ranura, esperas, giros al chocar y comprobación de cruce cada ocho píxeles. |
+| $DE72, $DDA2, $E486 | Selección de objetivo y dos tablas de dirección relativas al destino. |
+| $DB94, $DBB4, $E1AE | Movimiento sobre hielo en la vista clásica. |
+| $E27C, $E2A9, $DBFA | Fase del reloj de 64 imágenes para escudo, fortificación y congelación. |
+| $ECFE, $EB4F, $ECE6 | Punteros de las 28 secuencias de audio, lector de notas y periodos. |
+| $CCD4, $CD10, $CDD8 | Recuento de bajas por tipo con sprites, pausas y efectos de sonido. |
+
+En solitario, el contador de tiempo avanza cada 64 imágenes. El valor base es 190 menos cuatro veces el nivel. Cuando el contador supera un octavo de ese valor, el enemigo puede elegir al jugador como destino. Al superar un cuarto, el objetivo pasa a ser la base. El cambio se evalúa cuando corresponde tomar una decisión. En el primer nivel esos umbrales se cruzan en los pulsos 24 y 47, y en el último, en los pulsos 7 y 13.
 
 Para contrastar datos tras la extracción, instala py65 1.2.0 en un entorno de desarrollo y ejecuta `python verify.py "/ruta/BattleCity _Japan_.nes"` desde la raíz. El script ejecuta fragmentos aislados del PRG y compara el contador inicial, las coordenadas, el tipo, la marca de objeto y los bits de blindaje de 700 entradas con la extracción. Se omiten las escrituras de vídeo. Las pruebas de Node contrastan las tablas con el motor nativo. El juego distribuido funciona sin Python, py65 ni procesador emulado.
 
+El mismo script contrasta 8.960 combinaciones de nivel y reloj, 18 elecciones de dirección y 32 respuestas al choque. Para aislar la decisión se usa la misma entrada aleatoria en ambas implementaciones. También se comparan los parámetros de canal y el tiempo restante en 2.800 pasos de las 28 secuencias de audio, incluyendo una vuelta de cada bucle de motor.
+
 ## Límites de la comparación
 
-La verificación cubre la secuencia de aparición. No compara partidas completas fotograma a fotograma. El motor usa pasos de 1/60 s. La navegación de enemigos, la elección aleatoria, algunos tiempos, las colisiones, el deslizamiento en hielo y la animación de efectos aún requieren trabajo. Los obstáculos en una salida pueden retrasar la aparición. La conversión de color es aproximada. El menú, parte de los indicadores y la vista en primera persona son propios. Faltan audio, pantalla de recuento original y multijugador. Las ediciones de mapas pueden dejar zonas inaccesibles.
+El motor usa pasos de 1/60 s. La comparación cubre rutinas aisladas. Aún falta contrastar partidas completas imagen a imagen. La NES calcula valores pseudoaleatorios a partir de la RAM. El port usa números aleatorios del navegador, por lo que las trayectorias pueden diferir. El bloqueo de salidas, el contacto entre tanques, la reaparición y algunas animaciones siguen siendo aproximaciones.
+
+El lector musical se ejecuta durante la extracción. Web Audio sintetiza pulso, triángulo y ruido a partir de las secuencias. La mezcla de canales, los filtros, el timbre y la sincronización con los eventos siguen siendo aproximados. Se han extraído las 28 pistas, pero hay escenas del original aún sin incorporar. Los gráficos usan una conversión aproximada de color. La portada, el menú, parte de los indicadores y la vista en primera persona son propios. Queda pendiente el multijugador.

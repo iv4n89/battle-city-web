@@ -151,6 +151,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
  window.addEventListener('blur',()=>keys.clear(),opts)
  const input={x:0,z:0,fire:false,tap:false}
  const axis=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
+ let moving=false
  let last=performance.now(),pending=0,raf=0
  function frame(now:number){
    raf=requestAnimationFrame(frame)
@@ -162,6 +163,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
      pending-=dt
      const p=game.player
      let x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
+     const {x:oldX,z:oldZ}=p
      if(retro){
        x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')
        game.steer(x,z)
@@ -171,6 +173,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
        const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw)
        game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
      }
+     if(!retro||(game.frame&3)!==2)moving=p.x!==oldX||p.z!==oldZ
      game.tick(dt,input.tap||input.fire||keys.has('Space'))
      input.tap=false
    }
@@ -183,5 +186,5 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    cancelAnimationFrame(raf)
    scene?.stop()
  }
- return {game,input,retro,stop,pause(value:boolean){paused=value;keys.clear();input.x=input.z=0;input.fire=input.tap=false}}
+ return {game,input,retro,stop,moving:()=>moving,pause(value:boolean){paused=value;keys.clear();input.x=input.z=0;input.fire=input.tap=false}}
 }

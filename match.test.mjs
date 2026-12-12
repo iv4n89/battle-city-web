@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Match,index} from './match.ts'
-const stage={number:1,wave:Array(20).fill(128),rules:{columns:[6.5,12.5,.5],carriers:[4,11,18],points:[100,200,300,400],drops:[0,1,2,3,4,5,4,3]}}
+const stage={number:1,wave:Array(20).fill(128),rules:{directions:Array(18).fill(160),columns:[6.5,12.5,.5],carriers:[4,11,18],points:[100,200,300,400],drops:[0,1,2,3,4,5,4,3]}}
 const empty=()=>Array(169).fill(13)
 test('defensa, oleada y modo de exploración',()=>{
  const level=empty()
@@ -92,4 +92,36 @@ test('el modo cenital recorre tres píxeles cada cuatro ciclos',()=>{
  const g=new Match(empty(),stage)
  for(let i=0;i<60;i++){g.steer(0,-1);g.tick(1/60,false)}
  assert.equal(g.player.z,12.5-45/16)
+})
+test('los rápidos avanzan un píxel por ciclo y el resto alterna por ranura',()=>{
+ for(const code of [128,160,192,224]){
+   const g=new Match(empty(),{...stage,wave:[code]})
+   g.random=()=>255
+   const b=g.bots[0]
+   b.birth=0
+   for(let i=0;i<16;i++)g.tick(1/60,false)
+   assert.equal(b.z,code===160?1.5:1)
+ }
+})
+test('un choque puede detener al enemigo dos actualizaciones antes de avanzar',()=>{
+ const g=new Match(empty(),{...stage,wave:[160]})
+ g.random=()=>255
+ const b=g.bots[0]
+ b.state=0xa0;b.birth=0
+ for(const next of [0x88,0x84,0xa0]){
+   g.tick(1/60,false)
+   assert.equal(b.state,next)
+ }
+})
+test('hielo, parada y reloj de la fortificación',()=>{
+ const level=empty()
+ level[147]=12
+ const g=new Match(level,stage)
+ g.player.z=11.5
+ g.steer(0,-1);g.tick(1/60,false)
+ g.steer(0,0)
+ assert.equal(g.player.z,11.375)
+ g.frame=63
+ g.collect(2);assert.equal(g.fort,1217)
+ g.collect(1);assert.equal(g.freeze,577)
 })
