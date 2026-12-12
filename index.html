@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Battle City · Taller de niveles</title>
+<link rel="stylesheet" href="/style.css">
+<header><svg width="48" height="36" viewBox="0 0 16 12" fill="currentColor"><path d="M1 3h3v7H1zm11 0h3v7h-3zM5 4h6v5H5zM7 0h2v5H7zM2 11h12v1H2z"/></svg> BATTLE CITY <small>WEB / 0.1</small></header>
+<main>
+<section>
+<div class="bar"><button id="prev" aria-label="Anterior">◀</button><select aria-label="Nivel"></select><button id="next" aria-label="Siguiente">▶</button><span>13 × 13</span></div>
+<div id="screen"><canvas id="map" width="208" height="208"></canvas></div>
+</section>
+<aside>
+<h1>Taller de niveles</h1>
+<p id="info">Elige una pieza y pinta sobre el mapa. Usa el botón derecho para borrar.</p>
+<div id="tools">
+<h2>Terreno</h2><div id="palette"></div>
+<p id="label"></p>
+<button id="reset">Restaurar nivel</button>
+</div>
+<button id="mode">Explorar en 3D →</button>
+<p id="status" role="status"></p>
+</aside>
+</main>
+<script type="module" src="/main.ts"></script></html>

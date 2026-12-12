@@ -1,0 +1,6 @@
+node_modules/
+dist/
+*.nes
+*.NES
+public/
+*.zip

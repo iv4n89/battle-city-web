@@ -1,0 +1,19 @@
+{
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  },
+  "dependencies": {
+    "@types/three": "^0.187.0",
+    "three": "^0.187.0",
+    "vite": "^8.4.2"
+  },
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "extract": "node extract.mjs",
+    "test": "node --test test.mjs",
+    "offline": "npm run build && node offline.mjs"
+  }
+}
