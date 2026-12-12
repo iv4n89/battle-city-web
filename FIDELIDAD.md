@@ -13,6 +13,7 @@ La referencia es la copia japonesa identificada en `extract.mjs`. Las comparacio
 | Proyectiles | 416 posiciones en vuelo libre y 529 posiciones de impacto alrededor del jugador. | El orden de resolución de choques simultáneos, el muestreo alterno de paredes de $E604 y los impactos de esquina requieren trazas. |
 | Destrucción | 768 imágenes de 4 tipos por 4 huecos durante 48 imágenes. Se compara si el hueco sigue ocupado, el gráfico de puntos y cuándo se libera. | No se compara cada píxel de la explosión ni la destrucción por granada. |
 | Reaparición | 17.216 imágenes de estrella, control y escudo en 64 fases del reloj. | Se omite la escritura de terreno en $E3AD. |
+| Bonificaciones | 1.536 combinaciones de los seis objetos, cuatro grados de mejora y 64 fases de reloj con $E972. Se comprueban puntos, vidas, mejoras, temporizadores y efectos sobre un enemigo activo y otro en aparición. | No cubre todas las interacciones con disparos simultáneos. |
 | Enemigos | 9.010 decisiones con las mismas entradas y bytes aleatorios. | Las rutas de una partida real dependen también del orden de actualización y de la RAM. |
 | Imagen | Los dos rótulos de ladrillo coinciden en sus 960 celdas cada uno. Los patrones, atributos y tres bancos de color del terreno salen del cartucho. | La conversión RGB, los indicadores, el recuento y la pausa tienen diferencias. |
 | Audio | 2.800 pasos de las 28 secuencias antes de la mezcla. | Faltan la comparación de la señal de salida y la sincronización de música y efectos simultáneos. |
@@ -23,7 +24,7 @@ Con py65 1.2.0 y Node 24, define `ROM` con la ruta de la copia admitida y ejecut
 
 ```sh
 python replay.py "$ROM"
-python replay.py "$ROM" --case fire
+python replay.py "$ROM" --case fire --sweep
 python replay.py "$ROM" --case idle --stage 35
 python replay.py "$ROM" --case defeat
 ```
@@ -31,20 +32,20 @@ python replay.py "$ROM" --case defeat
 | Escenario | Fase | Imágenes | Final observado |
 | --- | --- | ---: | --- |
 | patrol | 1 | 547 | Movimiento de ida y vuelta, giro y destrucción de la base |
-| fire | 1 | 800 | Fin de la secuencia de avance y disparo |
+| fire | 1 a 35 | 28.000 | 800 imágenes de avance y disparo en cada mapa |
 | idle | 35 | 1.000 | Fin de la espera |
 | defeat | 1 | 2.657 | Pérdida de la última vida sin pulsar botones |
 
 Para otra secuencia usa `--inputs mando.json` con una lista de enteros, uno por fotograma. Suma 128 para derecha, 64 para izquierda, 32 para abajo, 16 para arriba y 1 o 2 para los botones de disparo. Un disparo se solicita al pulsar. Para repetirlo intercala un fotograma sin ese botón. Start y Select quedan fuera de la simulación. La opción `--trace prueba.trace.json` guarda una traza local nueva que Git ignora.
 
-El programa original inicializa el mapa y ejecuta $C2E6 con un reloj controlado. Se sustituye la espera de vídeo y se capturan los bytes de $D44D. El motor nativo recibe esos bytes por fotograma y las mismas entradas. Se comprueban posición y orientación del jugador, vidas, protección, mejora, puntos, reservas, posiciones y estados de enemigos, proyectiles en vuelo, bloques sólidos, base, objeto, consumo de aleatoriedad y desenlace. La primera discrepancia de cada campo se imprime con el fotograma y ambos valores. El proceso termina con error si detecta diferencias.
+El programa original inicializa el mapa y ejecuta $C2E6 con un reloj controlado. Se sustituye la espera de vídeo y se registran el índice de memoria, el operando leído en $D45E y el resultado de $D44D. El motor nativo recibe las mismas entradas y el operando de RAM. Calcula por su cuenta el índice y el resultado de cada extracción y se comparan ambos. El resultado original solo se usa como referencia. Se comprueban posición y orientación del jugador, vidas, protección, mejora, puntos, reservas, posiciones y estados de enemigos, proyectiles en vuelo, bloques sólidos, base, objeto, consumo de aleatoriedad y desenlace. La primera discrepancia de cada campo se imprime con el fotograma y ambos valores. El proceso termina con error si detecta diferencias.
 
 La prueba empieza al entrar en la fase y termina al decidirse el resultado o agotarse los mandos. No incluye el arranque completo de la consola, vídeo, señal sonora, menús ni recuento final. La RAM de partida se inicializa de forma controlada. Las coincidencias solo se aplican a los escenarios y campos medidos.
 
 ## Pendientes para cerrar la comparación
 
-1. **Aleatoriedad autónoma.** Reproducir la evolución de la RAM de la que depende $D44D. Durante una partida normal el navegador sigue usando `Math.random`.
-2. **Partidas completas.** Ampliar las trazas a agua, hielo, bosque, las seis mejoras, la transición 35–36 y el reinicio 70–1. Verificar los últimos segundos de actividad durante la transición final. El port congela parte de la simulación.
+1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Falta reproducir los registros temporales y otros valores de RAM que aún se leen como cero, y comparar sin inyectar operandos de referencia.
+2. **Partidas completas.** Probar recorridos con giros y frenadas sobre hielo, interacciones con agua y bosque, recogidas encadenadas, la transición 35–36 y el reinicio 70–1. Verificar los últimos segundos de actividad durante la transición final. El port congela parte de la simulación.
 3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, pantalla de récord, demostración automática, editor original, pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
 4. **Segundo jugador.** La opción cooperativa original, sus reglas compartidas y el modo en línea siguen pendientes. La segunda fila del menú abre actualmente la vista 3D.
 

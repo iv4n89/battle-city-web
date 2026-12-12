@@ -112,6 +112,7 @@ function play(combat=false,retro=false,advance=false){
      }
    },{rules,wave:waves[difficulty-1],number:difficulty,round},retro,sprite)
    if(previous){
+     world.game.rng=previous.rng
      world.game.score=previous.score
      world.game.lives=previous.lives
      world.game.power=previous.power
@@ -343,7 +344,7 @@ function hud(){
    c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()
  }
  if(world.retro){
-   classic(pixels,game,levels[level],images,game.outcome==='BASE DESTRUIDA'?ruins:eagle,sprite)
+   classic(pixels,game,game.terrain,images,game.outcome==='BASE DESTRUIDA'?ruins:eagle,sprite)
    const size=Math.floor(Math.min(h-(touch&&portrait?142:24),w-(touch&&!portrait?232:64)))
    const x=Math.floor((w-size-38)/2),y=Math.floor((h-size-(portrait&&touch?114:0))/2)
    rect(0,0,w,h,'#747474')

@@ -235,3 +235,34 @@ for direction in range(4):
                 contacts.append([x,z,bx,bz,dx,dz,ram[0x90],ram[0x98]])
 subprocess.run(['node','--experimental-strip-types','verify-contact.mjs'],
                input=json.dumps(contacts),text=True,check=True)
+
+# $E972 consumes its caller's return address before dispatching the pickup.
+# Supply two return addresses and let the actual effect return to $8000.
+pickups=[]
+for kind in range(6):
+    for power in range(4):
+        for phase in range(64):
+            ram[:0x800]=[0]*0x800
+            ram[0x0b],ram[0x51],ram[0x68]=phase,3,128
+            ram[0x86],ram[0x87],ram[0x88]=96,96,kind
+            ram[0x90],ram[0x98],ram[0xa0]=96,96,0xa0
+            ram[0xa2],ram[0xa3]=0xa2,0xf2
+            ram[0x101]=ram[0xa8]=power*32
+            cpu.sp=255
+            cpu.stPushWord(0x7fff)
+            cpu.stPushWord(0x7fff)
+            cpu.pc=0xe972
+            for _ in range(4096):
+                if cpu.pc==0x8000:
+                    break
+                cpu.step()
+            else:
+                raise RuntimeError(hex(cpu.pc))
+            def remaining(address):
+                return max(0,ram[address]*64-phase)
+            pickups.append([kind,power,phase,ram[0x51],ram[0x101]>>5,
+                            remaining(0x89),remaining(0x100),remaining(0x45),
+                            ram[0xa2]>=128,ram[0xa3]>=128,ram[0x62],
+                            int(''.join(map(str,ram[0x15:0x1c])))])
+subprocess.run(['node','--experimental-strip-types','verify-pickups.mjs'],
+               input=json.dumps(pickups),text=True,check=True)

@@ -4,16 +4,28 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 from py65.devices.mpu6502 import MPU
 
 parser=argparse.ArgumentParser()
 parser.add_argument("rom", type=Path)
+parser.add_argument("--sweep",action="store_true",help="run the scenario on each of the 35 maps")
 parser.add_argument("--stage",type=int,default=1,choices=range(1,36))
 source=parser.add_mutually_exclusive_group()
 source.add_argument("--case",choices=["patrol","fire","idle","defeat"],default="patrol")
 source.add_argument("--inputs",type=Path,help="JSON array of NES button masks, one per frame")
 parser.add_argument("--trace",type=Path,help="save the reference trace locally")
 args=parser.parse_args()
+if args.sweep:
+    if args.trace or args.inputs:
+        parser.error("--sweep requiere un escenario integrado y no guarda trazas")
+    failed=[]
+    for level in range(1,36):
+        result=subprocess.run([sys.executable,__file__,str(args.rom),"--stage",str(level),"--case",args.case])
+        if result.returncode:
+            failed.append(level)
+    print("Fases con diferencias:",failed)
+    raise SystemExit(bool(failed))
 rom=args.rom.read_bytes()
 if hashlib.sha256(rom).hexdigest()!='166ec235b062aa337045832843e2916f96f12dcf08972ad747016dbe77db761c':
     parser.error("Copia incompatible")
@@ -40,8 +52,10 @@ def call(address):
             return
         if cpu.pc==0xd8f6:
             r[12]=0
+        if cpu.pc==0xd45e:
+            random.append([cpu.x,r[cpu.x]])
         if cpu.pc==0xd466:
-            random.append(cpu.a)
+            random[-1].append(cpu.a)
         cpu.step()
     raise RuntimeError(hex(cpu.pc))
 

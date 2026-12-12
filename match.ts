@@ -1,3 +1,4 @@
+import {CartridgeRandom} from './random.ts'
 import type {Blast} from './effects.ts'
 import {advance} from './ai.ts'
 export type Point={x:number,z:number}
@@ -32,10 +33,61 @@ export class Match {
  freeDrive=false
  combat:boolean
  stage:Stage
+ terrain:number[]
  ice=new Set<number>()
  slide=0
  sound:(id:number)=>void=()=>{}
- random=()=>Math.floor(Math.random()*256)
+ rng=new CartridgeRandom()
+ // Only the live game fields represented by the native engine are sampled.
+ // Scratch registers and presentation state still have no native equivalent.
+ sample=(a:number)=>{
+   if(a===10)return (this.frame>>6)&255
+   if(a===11)return this.frame&255
+   if(a>=0x15&&a<=0x1b)return Math.floor(this.score/10**(0x1b-a))%10
+   if(a>=0x73&&a<0x77)return this.kills[a-0x73]
+   if(a>=0x90&&a<0xb8){
+     const slot=a&7
+     const bot=this.bots.find(b=>b.slot===slot)
+     const p=slot?bot:this.player
+     if(!p)return 0
+     switch(a&0xf8){
+       case 0x90:return Math.round(p.x*16)+16
+       case 0x98:return Math.round(p.z*16)+16
+       case 0xa0:{
+         const birth=bot?bot.birth:this.recovery
+         if(birth>28){
+           const age=52-birth
+           return age>=18?0x10+24-age:0x73-16*Math.floor(age/3)-age%3
+         }
+         if(birth)return (birth>14?0xf0:0xe0)+(28-birth)%14
+         return bot?bot.state:0xa0|(Math.round(p.yaw*2/Math.PI)&3)
+       }
+       case 0xa8:
+         if(!bot)return this.power*32
+         return (bot.birth?0:bot.code)+(bot.carrier?4:bot.birth?0:bot.hp-1)
+       case 0xb0:return bot?.tread??this.tread
+     }
+   }
+   switch(a){
+     case 0x45:return Math.ceil(this.fort/64)
+     case 0x51:return this.lives
+     case 0x66:return Number(this.bonusLife)
+     case 0x68:return 128
+     case 0x6a:return this.spawn%3
+     case 0x6c:return 5
+     case 0x7f:return this.reserve
+     case 0x80:return this.reserve+this.bots.length+this.sparks.filter(f=>f.slot!==undefined).length
+     case 0x82:return this.cooldown
+     case 0x84:return 190-4*this.stage.number
+     case 0x85:return this.round
+     case 0x86:return this.pickup?this.pickup.x*16+16:0
+     case 0x87:return this.pickup?this.pickup.z*16+16:0
+     case 0x88:return this.pickup?.kind??0
+     case 0x89:return Math.ceil(this.shield*60/64)
+     default:return 0
+   }
+ }
+ random=()=>this.rng.next(this.frame>>6,this.sample)
  kills=[0,0,0,0]
  score=0
  bonusLife=false
@@ -61,6 +113,7 @@ export class Match {
  fort=0
  pickup?:Point & {kind:number}
  constructor(level:number[],stage:Stage,combat=true){
+   this.terrain=level.slice()
    this.stage=stage
    this.combat=combat
    level.forEach((id,i)=>{
@@ -75,7 +128,9 @@ export class Match {
    if(combat){
      for(const x of [0,6,12])this.clearCell(x,0)
      this.clearCell(4,12)
-     this.clearCell(6,12)
+     // $CAF5 rewrites six columns across four rows, including the empty
+     // perimeter around the brick enclosure.
+     for(const z of [11,12])for(const x of [5,6,7])this.clearCell(x,z)
      this.protect(4)
      this.reserve=stage.wave.length
      this.spawnNext()
@@ -89,6 +144,8 @@ export class Match {
    }
  }
  clearCell(x:number,z:number){
+   this.terrain[13*z+x]=13
+   this.ice.delete(13*z+x)
    for(const offset of [0,1,26,27])this.walls.delete(z*52+x*2+offset)
  }
  protect(id:number){
@@ -110,14 +167,15 @@ export class Match {
  }
  drop(){
    const {drops}=this.stage.rules
-   const choices=[]
-   for(const x of [2,5,8,11])for(const z of [2,5,8,11]){
-     if(Math.abs(x-this.player.x)<.75&&Math.abs(z-this.player.z)<.75)continue
-     choices.push({x,z})
-   }
    this.sound(9)
    this.popup=undefined
-   this.pickup={...choices[this.random()%choices.length],kind:drops[this.random()&7]}
+   // $E8BE draws both coordinates again on overlap, then chooses the type.
+   for(let tries=0;tries<256;tries++){
+     const x=2+3*(this.random()&3),z=2+3*(this.random()&3)
+     if(this.active&&Math.abs(x-this.player.x)<.75&&Math.abs(z-this.player.z)<.75)continue
+     this.pickup={x,z,kind:drops[this.random()&7]}
+     return
+   }
  }
  collect(kind:number){
    const phase=this.frame&63

@@ -1,3 +1,4 @@
+import {CartridgeRandom} from './random'
 import {tankGeometry} from './tanks'
 import {blastFrame,large} from './effects'
 import * as T from 'three'
@@ -177,8 +178,11 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
 export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void,stage:Stage,retro:boolean,sprite:Sprite){
  const game=new Match(level,stage,combat)
  game.freeDrive=!retro
- if(combat)game.beginStage()
- const scene=retro?undefined:scene3D(host,level,images,eagle,game,sprite)
+ if(combat){
+   game.rng=new CartridgeRandom(crypto.getRandomValues(new Uint16Array(1))[0])
+   game.beginStage()
+ }
+ const scene=retro?undefined:scene3D(host,game.terrain,images,eagle,game,sprite)
  let paused=false
  const keys=new Set<string>()
  const controller=new AbortController()

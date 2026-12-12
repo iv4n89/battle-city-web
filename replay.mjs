@@ -19,11 +19,22 @@ function snapshot(){
    base:g.outcome!=='BASE DESTRUIDA',item:g.pickup?[...pos(g.pickup),g.pickup.kind]:null
  }
 }
-let previous=0
+let previous=0,draws=0
 const first=new Map()
 for(const [i,[pad,bytes,expected]] of frames.entries()){
  let used=0
- game.random=()=>bytes[used++]??0
+ // Supply only the sampled RAM operand. The port maintains its own
+ // accumulator, clock, carry and cursor. Check before using each result.
+ game.random=()=>{
+   const sample=bytes[used++]
+   const value=game.rng.next((i+1)>>6,()=>sample?.[1]??0)
+   if(sample){
+     draws++
+     if((game.rng.cursor!==sample[0]||value!==sample[2])&&!first.has('rng'))
+       first.set('rng',{frame:i+1,key:'rng',rom:[sample[0],sample[2]],port:[game.rng.cursor,value]})
+   }
+   return value
+ }
  game.steer(pad&128?1:pad&64?-1:0,pad&32?1:pad&16?-1:0)
  game.tick(1/60,!!(pad&~previous&3))
  previous=pad
@@ -50,4 +61,4 @@ console.log('Fase',stage,'·',frames.length,'fotogramas de referencia ·',game.o
 if(first.size){
  console.error('Primera diferencia por campo',JSON.stringify([...first.values()]))
  process.exitCode=1
-}else console.log('Coincidencia de todos los campos comparados')
+}else console.log('Coincidencia de todos los campos comparados y',draws,'extracciones aleatorias')

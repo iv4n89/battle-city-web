@@ -233,3 +233,43 @@ test('un proyectil vertical respeta las dos mitades de la cuadrícula',()=>{
  assert.equal(Math.abs(g.shots[0].dx),0)
  assert.equal(g.shots[0].x,.5)
 })
+test('el recinto sustituye las seis celdas del mapa sin modificar el editor',()=>{
+ const level=empty()
+ for(const n of [148,149,150,161,162,163])level[n]=4
+ level[150]=11
+ const m=new Match(level,stage)
+ assert.equal(m.walls.size,8)
+ assert.equal(m.terrain[150],13)
+ assert.equal(level[150],11)
+})
+test('un objeto vuelve a sortear las dos coordenadas si coincide con el jugador',()=>{
+ const m=new Match(empty(),stage)
+ Object.assign(m.player,{x:2,z:5})
+ const bytes=[0,1,3,2,7]
+ m.random=()=>bytes.shift()
+ m.drop()
+ assert.deepEqual(m.pickup,{x:11,z:8,kind:stage.rules.drops[7]})
+ assert.equal(bytes.length,0)
+})
+test('el generador conserva el acarreo y lee sus propios registros',async()=>{
+ const {CartridgeRandom}=await import('./random.ts')
+ const rng=new CartridgeRandom(0x0eff)
+ const unexpected=()=>assert.fail('lectura externa inesperada')
+ assert.equal(rng.next(10,unexpected),3)
+ assert.equal(rng.next(0,unexpected),37)
+ rng.cursor=255
+ assert.equal(rng.next(0,a=>a+1),4)
+ assert.equal(rng.cursor,0)
+})
+test('la misma semilla y los mismos controles producen la misma partida',()=>{
+ const play=()=>{
+   const m=new Match(empty(),stage)
+   m.beginStage()
+   for(let i=0;i<650;i++){
+     m.steer(0,i<110?-1:0)
+     m.tick(1/60,i%32===0)
+   }
+   return [m.rng,m.player,m.bots,m.shots,m.score,m.outcome]
+ }
+ assert.deepEqual(play(),play())
+})
