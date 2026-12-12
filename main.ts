@@ -1,5 +1,4 @@
 /// <reference types="vite/client" />
-import {digest,decodeCartridge} from './cartridge.mjs'
 import {campaign} from './campaign'
 import {Sound,type Track} from './sound'
 import {classic,spriteCache,type Sprite} from './classic'
@@ -185,14 +184,11 @@ function skipIntro(){
 }
 function title(){
  rect(0,0,w,h,'#000')
- if(choose){
+ if(locked){
    const x=w/2,y=h/2
-   rect(0,0,w,h,'#000')
-   text('BATTLE CITY',x,y-56,'#ec4624',18,'center')
-   text('EDICIÓN JAPONESA · NES',x,y-25,white,8,'center')
-   rect(x-94,y,188,28,gold)
-   text('ABRIR COPIA .NES',x,y+10,'#000',8,'center')
-   text('EL ARCHIVO SE LEE EN TU EQUIPO',x,y+48,muted,8,'center')
+   text('BATTLE CITY',x,y-38,'#ec4624',18,'center')
+   text('PARTIDA PRIVADA',x,y,gold,10,'center')
+   text('ENTRA DESDE LA WEB DEL GRUPO',x,y+26,white,8,'center')
    return
  }
  if(!levels.length){text(message?'ERROR DE CARGA':'CARGANDO...',w/2,h/2,white,8,'center');return}
@@ -468,7 +464,7 @@ function draw(){
  if(message && performance.now()<until){
    rect(0,h-28,w,28,dark);text(message,w/2,h-18,gold,8,'center')
  }
- const label='Battle City · '+(choose?'Abrir copia .nes':screen)+' · Nivel '+number()
+ const label='Battle City · '+(locked?'Partida privada':screen)+' · Nivel '+number()
  if(canvas.getAttribute('aria-label')!==label)canvas.setAttribute('aria-label',label)
 }
 function pointer(e:PointerEvent){
@@ -476,7 +472,6 @@ function pointer(e:PointerEvent){
  if(e.type==='pointerdown')mouseMode=e.pointerType==='mouse'
  const hit=document.pointerLockElement===canvas?undefined:targets.findLast(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
  canvas.style.cursor=hit?'pointer':screen==='play'?'grab':'default'
- if(choose&&e.type==='pointerdown'){choose();return}
  if(!levels.length)return
  if(screen==='play'&&(!hit||fingers.has(e.pointerId))){control(e,x,y);return}
  if(hit){
@@ -498,7 +493,6 @@ window.onkeydown=e=>{
  const k=e.code
  if(k==='KeyM'&&!e.repeat){sound.toggle();draw();return}
  if(k==='KeyF'&&!e.repeat){full();return}
- if(choose&&!e.repeat&&(k==='Enter'||k==='Space')){choose();return}
  if(!levels.length)return
  if(k==='Space'||k.startsWith('Arrow'))e.preventDefault()
  if(e.repeat && ['Escape','Enter','KeyP'].includes(k))return
@@ -538,34 +532,29 @@ window.onkeydown=e=>{
 window.onresize=resize
 window.onblur=()=>{if(screen==='play')goto('pause')}
 document.onfullscreenchange=resize
-let choose:undefined|(()=>void)
-function localCopy(){
- return new Promise<unknown>(resolve=>{
-   const input=document.createElement('input')
-   input.type='file'
-   input.accept='.nes,.NES'
-   choose=()=>input.click()
-   input.onchange=async()=>{
-     const file=input.files?.[0]
-     if(!file)return
-     input.value=''
-     try{
-       if(file.size!==24592)throw Error()
-       const bytes=await file.arrayBuffer()
-       const hash=await crypto.subtle.digest('SHA-256',bytes)
-       if(Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')!==digest)throw Error()
-       resolve(decodeCartridge(new Uint8Array(bytes)))
-       choose=undefined
-       message=''
-     }catch{notify('COPIA NO COMPATIBLE')}
-   }
-   draw()
- })
-}
+let locked=false
 async function loadData(){
- if(import.meta.env.MODE==='pages')return localCopy()
+ if(import.meta.env.MODE==='pages'){
+   if(window.parent===window)return null
+   return new Promise<unknown>(resolve=>{
+     const done=(value:unknown)=>{
+       clearTimeout(timer)
+       window.removeEventListener('message',receive)
+       resolve(value)
+     }
+     function receive(event:MessageEvent){
+       if(event.source!==window.parent||event.data?.type!=='battle-city:data:v1')return
+       done(event.data.payload)
+     }
+     const timer=setTimeout(()=>done(null),10000)
+     window.addEventListener('message',receive)
+     // This readiness signal contains no data. The parent checks the exact
+     // Pages origin and frame before returning the asset bundle.
+     window.parent.postMessage('battle-city:ready:v1','*')
+   })
+ }
  const response=await fetch(document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json')
- if(!response.ok||!response.headers.get('content-type')?.includes('json'))return localCopy()
+ if(!response.ok||!response.headers.get('content-type')?.includes('json'))throw Error('Datos ausentes')
  return response.json()
 }
 async function start(){
@@ -573,6 +562,7 @@ async function start(){
  const face=new FontFace('Arcade','url('+font+')')
  document.fonts.add(await face.load())
  const data:{scenery:{attributes:number[],palettes:number[]},presentation:Screens,ruins:number[],tracks:Track[],rules:Rules,bricks:number[][],waves:number[][],sprites:Record<number,number[]>,levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await loadData()
+ if(!data){locked=true;draw();return}
  if(!data.presentation||!data.scenery)throw Error('Vuelve a ejecutar npm run extract')
  sheets=makeScreens(data.presentation)
  sheets.scores(lastScore,best)

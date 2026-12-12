@@ -16,6 +16,7 @@
     "extract": "node extract.mjs",
     "test": "node --experimental-strip-types --test test.mjs match.test.mjs",
     "offline": "npm run build && node offline.mjs",
-    "pages": "tsc --noEmit && vite build --mode pages"
+    "pages": "tsc --noEmit && vite build --mode pages",
+    "portal": "node portal.mjs"
   }
 }
