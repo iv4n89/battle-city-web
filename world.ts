@@ -1,6 +1,6 @@
 import * as T from 'three'
 
-export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[]){
+export function explore(host:HTMLElement,canvas:HTMLCanvasElement,level:number[],images:HTMLCanvasElement[]){
  const solid=new Set<number>()
  const scene=new T.Scene()
  scene.background=new T.Color(0x9fc6dc)
@@ -57,23 +57,33 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
  sun.position.set(6,9,4)
  scene.add(sun,new T.HemisphereLight(0xffffff,0xcca788,1.55))
  const renderer=new T.WebGLRenderer({antialias:true})
- renderer.setSize(800,800,false)
+ function resize(){
+   const w=host.clientWidth,h=host.clientHeight
+   camera.aspect=w/h
+   camera.updateProjectionMatrix()
+   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2))
+   renderer.setSize(w,h,false)
+   renderer.render(scene,camera)
+ }
+ resize()
+ let paused=false
  host.append(renderer.domElement)
  const keys=new Set<string>()
  const controller=new AbortController()
  const opts={signal:controller.signal}
- window.addEventListener('keydown',e=>keys.add(e.code),opts)
+ window.addEventListener('resize',resize,opts)
+ window.addEventListener('keydown',e=>{if(!paused)keys.add(e.code)},opts)
  window.addEventListener('keyup',e=>keys.delete(e.code),opts)
  window.addEventListener('blur',()=>keys.clear(),opts)
- const canvas=renderer.domElement
  canvas.style.touchAction='none'
  canvas.onpointerdown=e=>canvas.setPointerCapture(e.pointerId)
- canvas.onpointermove=e=>{if(e.buttons)camera.rotation.y-=e.movementX*.006}
+ canvas.onpointermove=e=>{if(!paused && e.buttons)camera.rotation.y-=e.movementX*.006}
  const axis=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
  let last=performance.now()
  renderer.setAnimationLoop(now=>{
    const dt=Math.max(0,Math.min(.04,(now-last)/1000))
    last=now
+   if(paused)return
    camera.rotation.y+=axis('ArrowLeft','ArrowRight')*dt*2
    const v=new T.Vector3(axis('KeyD','KeyA'),0,axis('KeyS','KeyW')).normalize().multiplyScalar(dt*2.7).applyQuaternion(camera.quaternion)
    const p=camera.position
@@ -81,11 +91,13 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    if(free(p.x,p.z+v.z))p.z+=v.z
    renderer.render(scene,camera)
  })
- return ()=>{
+ function stop(){
    controller.abort()
    renderer.setAnimationLoop(null)
    for(const resource of [cube,...textures,...materials,floor,edge,renderer])resource.dispose()
    renderer.forceContextLoss()
-   canvas.remove()
+   canvas.onpointerdown=canvas.onpointermove=null
+   renderer.domElement.remove()
  }
+ return {stop,pause(value:boolean){paused=value;keys.clear()}}
 }

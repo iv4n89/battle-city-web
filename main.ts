@@ -1,78 +1,242 @@
+/// <reference types="vite/client" />
 import {explore} from './world'
-const el=(s:string)=>document.querySelector<HTMLElement>(s)!
-const map=document.querySelector('canvas')!
-const ctx=map.getContext('2d')!
-const select=document.querySelector('select')!
-const status=el('#status')
+import {landscape} from './art'
+import font from '@fontsource/press-start-2p/files/press-start-2p-latin-400-normal.woff2?inline'
+import license from '@fontsource/press-start-2p/LICENSE?raw'
+
+document.head.append(document.createComment(license))
+const canvas=document.querySelector('canvas')!
+const c=canvas.getContext('2d')!
+const gold='#ffcc54', white='#fff2d6', dark='#100e21', muted='#baaec9'
 const names=['Ladrillo derecho','Ladrillo inferior','Ladrillo izquierdo','Ladrillo superior','Ladrillo','Acero derecho','Acero inferior','Acero izquierdo','Acero superior','Acero','Agua','Bosque','Hielo','Vacío']
 const palettes=[['#000','#a65425','#762710','#929292'],['#000','#c1efff','#888','#2858cb'],['#000','#80d329','#287300','#154500'],['#000','#777','#bbb','#fff']]
+type Screen='title'|'editor'|'play'|'pause'
+type Action=()=>void
+type Target={x:number,y:number,w:number,h:number,action:Action,index?:number}
+let screen:Screen='title', focus=0, level=0, brush=4, cell=84
+let w=0,h=0,portrait=false,bg:HTMLCanvasElement
+let levels:number[][]=[],original:number[][]=[],images:HTMLCanvasElement[]=[]
+let world:ReturnType<typeof explore>|undefined
+let targets:Target[]=[], options:Action[]=[]
+let boardX=0,boardY=0,painting=false,message='',until=0
+const order=[4,9,10,11,12,13,0,1,2,3,5,6,7,8]
+const number=()=>String(level+1).padStart(2,'0')
+function resize(){
+ portrait=innerWidth/innerHeight<1.32
+ const scale=Math.min(innerWidth/(portrait?288:410),innerHeight/(portrait?444:270))
+ w=canvas.width=Math.round(innerWidth/scale)
+ h=canvas.height=Math.round(innerHeight/scale)
+ c.imageSmoothingEnabled=false
+ bg=landscape(w,h,portrait)
+ draw()
+}
+function rect(x:number,y:number,width:number,height:number,color:string){
+ c.fillStyle=color;c.fillRect(Math.round(x),Math.round(y),width,height)
+}
+function text(value:string,x:number,y:number,color=white,size=8,align:CanvasTextAlign='left'){
+ c.font=size+'px Arcade,monospace';c.textAlign=align;c.textBaseline='top'
+ c.fillStyle=color;c.fillText(value,Math.round(x),Math.round(y))
+}
+function notify(value:string){
+ message=value;until=performance.now()+2400
+ setTimeout(draw,2450);draw()
+}
+function goto(next:Screen){
+ screen=next;focus=0;message='';painting=false
+ world?.pause(next==='pause')
+ draw()
+}
+function leave(next:Screen){
+ world?.stop();world=undefined;goto(next)
+}
+function play(){
+ try{world=explore(document.body,canvas,levels[level],images);goto('play')}
+ catch(err){notify(err instanceof Error && err.message.startsWith('Deja')?'DEJA UNA CASILLA LIBRE':'WEBGL 2 NO DISPONIBLE')}
+}
+function change(step:number){
+ level=(level+step+levels.length)%levels.length
+ draw()
+}
+function full(){
+ const task=document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen?.()
+ if(!task)notify('PANTALLA COMPLETA NO DISPONIBLE')
+ else task.catch(()=>notify('PANTALLA COMPLETA NO DISPONIBLE'))
+}
+function menu(x:number,y:number,rows:[string,Action][]){
+ options=rows.map(row=>row[1])
+ rows.forEach(([label,action],i)=>{
+   const top=y+i*21
+   if(i===focus){
+     // Miniature tank cursor
+     const left=x-22
+     rect(left,top,10,2,gold);rect(left,top+7,10,2,gold)
+     rect(left+1,top+3,8,3,gold);rect(left+8,top+4,6,1,gold)
+   }
+   text(label,x+1,top+2,dark)
+   text(label,x,top,i===focus?gold:white)
+   targets.push({x:x-25,y:top-6,w:192,h:20,action,index:i})
+ })
+}
+function title(){
+ c.drawImage(bg,0,0)
+ const x=portrait?Math.round(w/2)-90:Math.round(w*.08)
+ const y=portrait?Math.round(h*.49):Math.round(h/2)-102
+ for(const [i,name] of ['BATTLE','CITY'].entries()){
+   const top=y+44*i
+   c.save();c.translate(x,top);c.scale(i?5.5:3.7,5)
+   for(let j=4;j>=0;j--){
+     c.save();c.translate(0,j/5)
+     text(name,0,0,[i?gold:white,'#ff9944','#ce4f37','#702139',dark][j])
+     c.restore()
+   }
+   c.restore()
+ }
+ if(!levels.length){text(message?'ERROR DE CARGA':'CARGANDO...',x,y+112);return}
+ menu(x+23,y+109,[
+   ['EXPLORAR 3D',play],
+   ['NIVEL  < '+number()+' >',()=>change(1)],
+   ['EDITOR DE NIVELES',()=>goto('editor')],
+   [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full]
+ ])
+ targets.push({x:x+73,y:y+124,w:20,h:19,action:()=>change(-1),index:1})
+ if(!portrait){
+   text('W/S ELEGIR  ENTER ACEPTAR',x,h-18,muted)
+   text('F PANTALLA COMPLETA',w-14,h-18,muted,8,'right')
+ }
+}
+function button(label:string,x:number,y:number,width:number,action:Action){
+ rect(x,y,width,18,'#382b49')
+ text(label,x+width/2,y+5,white,8,'center')
+ targets.push({x,y,w:width,h:18,action})
+}
+function editor(){
+ rect(0,0,w,h,dark)
+ boardX=Math.round(w/2)-(portrait?104:188)
+ boardY=portrait?38:Math.round(h/2)-98
+ const x=boardX,y=boardY
+ text('NIVEL '+number(),x,y-22,gold)
+ button('<',x+74,y-27,22,()=>change(-1))
+ button('>',x+100,y-27,22,()=>change(1))
+ button('MENÚ',x+151,y-27,57,()=>goto('title'))
+ rect(x-3,y-3,214,214,'#766781')
+ levels[level].forEach((id,i)=>c.drawImage(images[id],x+i%13*16,y+Math.floor(i/13)*16))
+ const cx=x+cell%13*16,cy=y+Math.floor(cell/13)*16
+ c.strokeStyle=gold;c.lineWidth=1;c.strokeRect(cx+.5,cy+.5,15,15)
+ const tx=portrait?x:x+234,ty=portrait?y+224:y
+ text('TERRENO',tx,ty,gold)
+ const cols=portrait?7:5
+ order.forEach((id,i)=>{
+   const a=tx+i%cols*28,b=ty+16+Math.floor(i/cols)*27
+   rect(a,b,24,24,brush===id?gold:'#483c59')
+   c.drawImage(images[id],a+2,b+2,20,20)
+   targets.push({x:a,y:b,w:24,h:24,action:()=>{brush=id;draw()}})
+ })
+ const row=ty+(portrait?74:102)
+ text(names[brush].toUpperCase(),tx,row,white)
+ button('EXPLORAR 3D',tx,row+17,137,play)
+ button('RESTAURAR',tx,row+40,137,()=>{levels[level]=original[level].slice();draw()})
+ if(!portrait){
+   text('Q/E  PIEZA',tx,row+74,muted)
+   text('ESP  PINTAR',tx,row+87,muted)
+   text('SUPR BORRAR',tx,row+100,muted)
+ }
+}
+function draw(){
+ targets=[];options=[]
+ c.clearRect(0,0,w,h)
+ if(screen==='title')title()
+ if(screen==='editor')editor()
+ if(screen==='play'){
+   const x=w-36
+   rect(x,10,24,22,'#100e2199')
+   for(const a of [7,14])rect(x+a,15,3,12,white)
+   targets.push({x,y:10,w:24,h:22,action:()=>goto('pause')})
+ }
+ if(screen==='pause'){
+   rect(0,0,w,h,'#100e21dc')
+   const x=Math.round(w/2)-74,y=Math.round(h/2)-77
+   text('PAUSA',w/2,y,gold,16,'center')
+   menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>leave('editor')],
+     [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],['MENÚ PRINCIPAL',()=>leave('title')]])
+   text('WASD  MOVER     < >  GIRAR',w/2,y+133,muted,8,'center')
+   text('ARRASTRA EL RATÓN PARA GIRAR',w/2,y+148,muted,8,'center')
+ }
+ if(message && performance.now()<until){
+   rect(0,h-28,w,28,dark);text(message,w/2,h-18,gold,8,'center')
+ }
+ canvas.setAttribute('aria-label','Battle City · '+screen+' · Nivel '+number())
+}
+function pointer(e:PointerEvent){
+ const x=e.clientX*w/innerWidth,y=e.clientY*h/innerHeight
+ const hit=targets.findLast(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
+ canvas.style.cursor=hit?'pointer':screen==='play'?'grab':'default'
+ if(!levels.length)return
+ if(hit){
+   if(hit.index!==undefined && focus!==hit.index){focus=hit.index;draw()}
+   if(e.type==='pointerdown')hit.action()
+ }else if(screen==='editor' && x>=boardX&&x<boardX+208&&y>=boardY&&y<boardY+208){
+   cell=Math.floor((y-boardY)/16)*13+Math.floor((x-boardX)/16)
+   if(e.type==='pointerdown')painting=true
+   if(painting&&e.buttons)levels[level][cell]=e.buttons&2?13:brush
+   draw()
+ }
+}
+canvas.addEventListener('pointerdown',pointer)
+canvas.addEventListener('pointermove',pointer)
+window.onpointerup=window.onpointercancel=()=>painting=false
+canvas.oncontextmenu=e=>e.preventDefault()
+window.onkeydown=e=>{
+ if(e.ctrlKey||e.altKey||e.metaKey)return
+ const k=e.code
+ if(k==='KeyF'&&!e.repeat){full();return}
+ if(!levels.length)return
+ if(k==='Space'||k.startsWith('Arrow'))e.preventDefault()
+ if(e.repeat && ['Escape','Enter','KeyP'].includes(k))return
+ if(k==='Escape'||k==='KeyP'){
+   if(screen==='editor')goto('title')
+   else if(screen==='play')goto('pause')
+   else if(screen==='pause')goto('play')
+   return
+ }
+ if(options.length){
+   if(k==='ArrowDown'||k==='KeyS')focus=(focus+1)%options.length
+   if(k==='ArrowUp'||k==='KeyW')focus=(focus+options.length-1)%options.length
+   if(screen==='title'&& (k==='ArrowLeft'||k==='ArrowRight'))change(k==='ArrowLeft'?-1:1)
+   if(k==='Enter'||k==='Space')options[focus]()
+ }else if(screen==='editor'){
+   const step:Record<string,number>={ArrowDown:13,ArrowUp:-13,ArrowLeft:-1,ArrowRight:1}
+   cell=(cell+(step[k]??0)+169)%169
+   if(k==='KeyQ'||k==='KeyE')brush=order[(order.indexOf(brush)+(k==='KeyQ'?13:1))%14]
+   if(k==='Space')levels[level][cell]=brush
+   if(k==='Delete'||k==='Backspace')levels[level][cell]=13
+   if(k==='KeyR'&&e.shiftKey)levels[level]=original[level].slice()
+   if(k==='PageDown'||k==='PageUp')change(k==='PageUp'?-1:1)
+   if(k==='Enter')play()
+ }
+ if(screen!=='play')draw()
+}
+window.onresize=resize
+window.onblur=()=>{if(screen==='play')goto('pause')}
+document.onfullscreenchange=resize
 async function start(){
+ resize()
+ const face=new FontFace('Arcade','url('+font+')')
+ document.fonts.add(await face.load())
  const response=await fetch(document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json')
- if(!response.ok || !response.headers.get('content-type')?.includes('json'))throw Error('Ejecuta npm run extract con tu ROM y recarga la página.')
- const {levels,tiles}:{levels:number[][],tiles:number[][]}=await response.json()
- const original=structuredClone(levels)
- let n=0, brush=4, stop:(()=>void)|undefined
- const images=tiles.map((pixels,id)=>{
+ if(!response.ok || !response.headers.get('content-type')?.includes('json'))throw Error('Datos ausentes')
+ const data:{levels:number[][],tiles:number[][]}=await response.json()
+ levels=data.levels
+ original=structuredClone(levels)
+ images=data.tiles.map((pixels,id)=>{
    const tile=document.createElement('canvas')
    tile.width=tile.height=16
-   const c=tile.getContext('2d')!
+   const ctx=tile.getContext('2d')!
    pixels.forEach((v,i)=>{
-     c.fillStyle=palettes[id<5?0:id<10?3:id===10?1:id===11?2:3][v]
-     c.fillRect(i%16,i>>4,1,1)
+     ctx.fillStyle=palettes[id<5?0:id<10?3:id===10?1:id===11?2:3][v]
+     ctx.fillRect(i%16,i>>4,1,1)
    })
    return tile
  })
- function choose(id:number){
-   brush=id
-   el('#label').textContent=names[id]
-   for(const btn of document.querySelectorAll('#palette button'))btn.classList.toggle('active',btn.firstChild===images[id])
- }
- for(const id of [4,9,10,11,12,13,0,1,2,3,5,6,7,8]){
-   const btn=document.createElement('button')
-   btn.title=names[id]
-   btn.setAttribute('aria-label',names[id])
-   btn.append(images[id])
-   btn.onclick=()=>choose(id)
-   el('#palette').append(btn)
- }
- choose(4)
- levels.forEach((_,i)=>select.add(new Option('Nivel '+String(i+1).padStart(2,'0'))))
- function draw(){
-   levels[n].forEach((id,i)=>ctx.drawImage(images[id],i%13*16,Math.floor(i/13)*16))
- }
- function toggle(){
-   if(stop){
-     stop()
-     stop=undefined
-   }else{
-     try{stop=explore(el('#screen'),levels[n],images)}
-     catch(e){status.textContent=String(e);return}
-   }
-   map.hidden=el('#tools').hidden=!!stop
-   for(const b of document.querySelectorAll<HTMLButtonElement>('.bar button,.bar select'))b.disabled=!!stop
-   el('#mode').textContent=stop?'← Volver al editor':'Explorar en 3D →'
-   el('#info').textContent=stop?'WASD para moverte. Arrastra el ratón o usa ← → para girar. Esc para volver.':'Elige una pieza y pinta sobre el mapa. Usa el botón derecho para borrar.'
- }
- el('#mode').onclick=toggle
- window.onkeydown=e=>{if(stop && e.key==='Escape')toggle()}
- function change(index:number){
-   n=select.selectedIndex=(index+levels.length)%levels.length
-   draw()
- }
- select.onchange=()=>change(select.selectedIndex)
- el('#prev').onclick=()=>change(n-1)
- el('#next').onclick=()=>change(n+1)
- el('#reset').onclick=()=>{levels[n]=original[n].slice();draw()}
- map.oncontextmenu=e=>e.preventDefault()
- map.onpointerdown=map.onpointermove=e=>{
-   if(!e.buttons)return
-   const r=map.getBoundingClientRect()
-   const x=Math.floor(13*(e.clientX-r.left)/r.width),y=Math.floor(13*(e.clientY-r.top)/r.height)
-   if(x<0||x>=13||y<0||y>=13)return
-   levels[n][13*y+x]=e.buttons&2?13:brush
-   draw()
- }
  draw()
- status.textContent='Los cambios se conservan hasta que recargues la página.'
 }
-start().catch(e=>status.textContent=e.message)
+start().catch(err=>{console.error(err);message='FALTAN DATOS · VER README';until=Infinity;draw()})

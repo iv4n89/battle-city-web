@@ -13,7 +13,15 @@ npm run dev
 
 Con la extracción ya hecha, `npm run offline` genera `dist/BattleCity.html` para abrir directamente en el navegador. El HTML incluye mapas y texturas derivados de tu copia. Mantén la ROM, public y dist fuera del repositorio y evita redistribuirlos sin autorización.
 
-Elige un nivel y pinta con el botón izquierdo. El derecho borra. Las ediciones se mantienen en memoria al cambiar de nivel y se pierden al recargar. En 3D usa WASD, arrastre del ratón o flechas horizontales para girar y Esc para volver.
+## Controles
+
+La portada, el editor y la pausa se dibujan en el juego. Pulsa **F** o elige **Pantalla completa** en el menú. El navegador requiere una interacción para ocultar sus barras.
+
+- **Portada** — Usa el ratón, W/S o las flechas verticales. Cambia de nivel con las flechas horizontales y confirma con Enter.
+- **Exploración** — WASD para moverte. Arrastra el ratón o pulsa las flechas horizontales para girar. Pulsa P o el icono de pausa para abrir el menú sin salir de pantalla completa. Esc también puede salir de pantalla completa según el navegador.
+- **Editor** — Pinta con el botón izquierdo y borra con el derecho. Con teclado, mueve el cursor con las flechas, selecciona con Q/E, pinta con Espacio y borra con Supr. Usa Av Pág/Re Pág para cambiar de mapa, Mayús+R para restaurar, Enter para explorar y Esc para volver a la portada. Las ediciones se conservan hasta recargar la página.
+
+La fuente Press Start 2P se incluye localmente bajo la licencia SIL OFL 1.1.
 
 ## Análisis del cartucho
 
