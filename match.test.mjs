@@ -273,3 +273,45 @@ test('la misma semilla y los mismos controles producen la misma partida',()=>{
  }
  assert.deepEqual(play(),play())
 })
+test('el contador del hielo sobrevive a una baja y se conserva al reaparecer',()=>{
+ const m=new Match(empty(),stage)
+ m.shield=0
+ m.slide=15
+ m.freeze=250
+ m.hitTank({...m.player,hostile:true})
+ while(m.recovery)m.tick(1/60,false)
+ assert.equal(m.slide,15)
+ assert.equal(m.lives,2)
+})
+test('un impacto entre acero y ladrillo activa ambos sonidos',()=>{
+ const m=new Match(empty(),stage)
+ const events=[]
+ m.sound=id=>events.push(id)
+ const k=index(6.5,6.5)
+ m.walls.set(k-1,4)
+ m.walls.set(k,9)
+ assert.ok(m.hitTerrain({x:6.5,z:6.5,dx:0,dz:-1,hostile:false}))
+ assert.deepEqual(events,[12,13])
+ assert.equal(m.damage.get(k-1),12)
+ assert.equal(m.walls.get(k),9)
+})
+test('la fuerza del proyectil se fija al salir y respeta los huecos',()=>{
+ const m=new Match(empty(),stage)
+ m.power=3
+ m.fire(m.player,false)
+ m.power=0
+ const s=m.shots[0],k=index(s.x,s.z)
+ m.walls.set(k,4)
+ m.damage.set(k,12)
+ assert.equal(m.hitTerrain(s),false)
+ assert.equal(m.damage.get(k),12)
+ s.z+=.25
+ assert.equal(m.hitTerrain(s),true)
+ assert.ok(!m.walls.has(k))
+})
+test('el orden del array no decide qué blindado recibe el impacto',()=>{
+ const m=new Match(empty(),stage)
+ m.bots=[2,5].map((slot,i)=>({...m.bots[0],x:6+i,z:6,slot,hp:4,code:224,birth:0}))
+ m.hitTank({x:6.5,z:6,hostile:false})
+ assert.deepEqual(m.bots.map(b=>b.hp),[4,3])
+})

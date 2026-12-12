@@ -9,8 +9,10 @@ La referencia es la copia japonesa identificada en `extract.mjs`. Las comparacio
 | Campaña | En las 70 fases se comparan el índice del mapa, el contador de dificultad, los 20 tipos de la oleada y la fase siguiente con $F000, $C391, $E42B, $E3B8 y $C259. | No se han completado 70 partidas en paralelo. |
 | Puntos | Siete puntuaciones entre 19.500 y 100.000 contrastadas con $D138, incluida la vida única a los 20.000. | Falta comprobar el desbordamiento del marcador y el récord al terminar. |
 | Apariciones | 700 entradas de la primera vuelta, incluidas posición, clase, portador y blindaje. | Falta contrastar el fotograma inicial y las salidas ocupadas en partidas completas. |
-| Contacto | 2.304 movimientos de un píxel entre dos tanques en campo libre, en cuatro direcciones, con $E181 y $DC97. | Quedan cruces de tres o más tanques, giros junto a obstáculos y transiciones del hielo. |
-| Proyectiles | 416 posiciones en vuelo libre y 529 posiciones de impacto alrededor del jugador. | El orden de resolución de choques simultáneos, el muestreo alterno de paredes de $E604 y los impactos de esquina requieren trazas. |
+| Contacto | 2.304 movimientos de un píxel entre dos tanques en campo libre, en cuatro direcciones, con $E181 y $DC97. | Los cruces múltiples se miden por separado. |
+| Cruces | 544 situaciones con cuatro enemigos rápidos convergiendo sobre el jugador. Se comparan posición, estado, fase de oruga y consumo de números aleatorios. Otros 84 casos comprueban qué enemigo recibe el impacto entre dos blindados. | Falta combinar varios impactos en una misma imagen y tipos de enemigo distintos. |
+| Terreno | 5.184 casos contra $E604. Se combinan las 16 máscaras de ladrillo, acero y agua a ambos lados, cuatro direcciones, dos profundidades y dos potencias. Se comprueban los bloques restantes, el impacto y las dos señales de sonido. | La prueba aísla un disparo cada vez. |
+| Proyectiles | 416 posiciones en vuelo libre y 529 posiciones de impacto alrededor del jugador. | Queda contrastar el orden de resolución con múltiples proyectiles simultáneos. |
 | Destrucción | 768 imágenes de 4 tipos por 4 huecos durante 48 imágenes. Se compara si el hueco sigue ocupado, el gráfico de puntos y cuándo se libera. | No se compara cada píxel de la explosión ni la destrucción por granada. |
 | Reaparición | 17.216 imágenes de estrella, control y escudo en 64 fases del reloj. | Se omite la escritura de terreno en $E3AD. |
 | Bonificaciones | 1.536 combinaciones de los seis objetos, cuatro grados de mejora y 64 fases de reloj con $E972. Se comprueban puntos, vidas, mejoras, temporizadores y efectos sobre un enemigo activo y otro en aparición. | No cubre todas las interacciones con disparos simultáneos. |
@@ -27,6 +29,11 @@ python replay.py "$ROM"
 python replay.py "$ROM" --case fire --sweep
 python replay.py "$ROM" --case idle --stage 35
 python replay.py "$ROM" --case defeat
+for fase in 1 17 24 28 32 35
+do
+  python replay.py "$ROM" --case turns --stage "$fase"
+  python replay.py "$ROM" --case crossing --stage "$fase"
+done
 ```
 
 | Escenario | Fase | Imágenes | Final observado |
@@ -35,6 +42,10 @@ python replay.py "$ROM" --case defeat
 | fire | 1 a 35 | 28.000 | 800 imágenes de avance y disparo en cada mapa |
 | idle | 35 | 1.000 | Fin de la espera |
 | defeat | 1 | 2.657 | Pérdida de la última vida sin pulsar botones |
+| turns | 1, 17, 24, 28, 32, 35 | 4.680 | Cambios de sentido, giros y frenadas |
+| crossing | 1, 17, 24, 28, 32, 35 | 8.640 | Avance y fuego en varias direcciones. En 32 y 35 se pierde la base |
+
+Son 50 secuencias con 45.524 imágenes. Las fases 17, 24, 28 y 32 contienen hielo. Se compara también el contador de deslizamiento y la fase de las orugas del jugador activo, incluso después de perder una vida.
 
 Para otra secuencia usa `--inputs mando.json` con una lista de enteros, uno por fotograma. Suma 128 para derecha, 64 para izquierda, 32 para abajo, 16 para arriba y 1 o 2 para los botones de disparo. Un disparo se solicita al pulsar. Para repetirlo intercala un fotograma sin ese botón. Start y Select quedan fuera de la simulación. La opción `--trace prueba.trace.json` guarda una traza local nueva que Git ignora.
 

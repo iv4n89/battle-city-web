@@ -266,3 +266,85 @@ for kind in range(6):
                             int(''.join(map(str,ram[0x15:0x1c])))])
 subprocess.run(['node','--experimental-strip-types','verify-pickups.mjs'],
                input=json.dumps(pickups),text=True,check=True)
+
+# $E604 samples the two tiles on opposite sides of a shot. Exercise every
+# brick mask, steel, water and empty space, at both depths in each direction.
+terrain=[]
+ram[:0x800]=[0]*0x800
+for direction in range(4):
+    for depth in (0,4):
+        x,z=(120+depth,120) if direction%2 else (120,120+depth)
+        key=0x400+(z//8)*32+x//8
+        adjacent=key-(32 if direction%2 else 1)
+        for power in (0,3):
+            for left in [*range(17),18]:
+                for right in [*range(17),18]:
+                    ram[adjacent],ram[key]=left,right
+                    ram[0xb8],ram[0xc2],ram[0xcc],ram[0xd6]=x,z,0x40+direction,power
+                    ram[0x0b],ram[0x0c]=1,0
+                    ram[0x30c]=ram[0x30d]=0
+                    cpu.pc=0xe604
+                    for _ in range(1500):
+                        if cpu.pc==0xe692:
+                            break
+                        cpu.step()
+                    else:
+                        raise RuntimeError(hex(cpu.pc))
+                    terrain.append([direction,depth,power,left,right,ram[adjacent],ram[key],
+                                    ram[0xcc]==0x33,bool(ram[0x30c]),bool(ram[0x30d])])
+subprocess.run(['node','--experimental-strip-types','verify-terrain.mjs'],
+               input=json.dumps(terrain),text=True,check=True)
+
+# Four fast enemies converge on the same player. Vary gap, side offset
+# and random choices. $E181 freezes occupancy for the entire movement pass.
+crossings=[]
+for gap in range(14,22):
+    for offset in range(-8,9):
+        for seed in range(4):
+            ram[:0x800]=[0]*0x800
+            ram[0x0b],ram[0x0f],ram[0x84]=1,seed,186
+            ram[0x90],ram[0x98],ram[0xa0]=120,120,0xa0
+            before=[]
+            for slot,(dx,dz) in enumerate([(0,-1),(-1,0),(0,1),(1,0)],2):
+                x,z=120-dx*gap+dz*offset,120-dz*gap-dx*offset
+                ram[0x90+slot],ram[0x98+slot]=x,z
+                ram[0xa0+slot],ram[0xa8+slot]=0xa0+slot-2,0xa0
+                before.append([slot,x,z,slot-2])
+            draws=[]
+            for pc in (0xe181,0xdbf1):
+                cpu.pc=pc
+                cpu.sp=255
+                cpu.stPushWord(0x7fff)
+                for _ in range(5000):
+                    if cpu.pc==0x8000:
+                        break
+                    if cpu.pc==0xd466:
+                        draws.append(cpu.a)
+                    cpu.step()
+                else:
+                    raise RuntimeError(hex(cpu.pc))
+            after=[[ram[a+slot] for a in (0x90,0x98,0xa0,0xb0)] for slot in range(2,6)]
+            crossings.append([before,draws,after])
+
+# In the one-pixel overlap of two hit boxes, check which slot takes damage.
+overlaps=[]
+for first in range(2,6):
+    for second in range(2,6):
+        if first==second:
+            continue
+        for x in range(117,124):
+            ram[:0x800]=[0]*0x800
+            ram[0xb8],ram[0xc2],ram[0xcc]=x,120,0x40
+            for slot,col in [(first,112),(second,128)]:
+                ram[0x90+slot],ram[0x98+slot]=col,120
+                ram[0xa0+slot],ram[0xa8+slot]=0xa2,0xe3
+            cpu.pc=0xe77e
+            for _ in range(2000):
+                if cpu.pc==0xe83f:
+                    break
+                cpu.step()
+            else:
+                raise RuntimeError(hex(cpu.pc))
+            overlaps.append([first,second,x,ram[0xa8+first]-0xdf,ram[0xa8+second]-0xdf])
+subprocess.run(['node','--experimental-strip-types','verify-crossings.mjs'],
+               input=json.dumps([crossings,overlaps]),text=True,check=True)

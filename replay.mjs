@@ -12,6 +12,7 @@ function snapshot(){
  const g=game
  return {
    player:[...pos(g.player),g.active?Math.round(g.player.yaw*2/Math.PI)&3:-1],
+   slide:g.slide,tread:g.active?g.tread:null,
    lives:g.lives,shield:g.shield>0,power:g.power,score:g.score,reserve:g.reserve,
    enemies:g.bots.map(b=>[b.slot,...pos(b),b.birth?-1:b.state]).sort((a,b)=>a[0]-b[0]),
    shots:g.shots.map(s=>[Number(s.hostile),...pos(s)]).sort((a,b)=>a[0]-b[0]||a[1]-b[1]||a[2]-b[2]),

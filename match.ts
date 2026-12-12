@@ -5,7 +5,7 @@ export type Point={x:number,z:number}
 export type Rules={directions:number[],columns:number[],points:number[],carriers:number[],drops:number[],colors:number[],palettes:number[]}
 export type Stage={rules:Rules,wave:number[],number:number,round?:number}
 export type Bot=Point & {yaw:number,state:number,slot:number,tread:number,code:number,hp:number,carrier:boolean,birth:number}
-type Shot=Point & {dx:number,dz:number,hostile:boolean,speed:number,owner:Point,fresh?:boolean}
+type Shot=Point & {dx:number,dz:number,hostile:boolean,speed:number,owner:Point,fresh?:boolean,strong?:boolean}
 export const index=(x:number,z:number)=>Math.floor(z*2)*26+Math.floor(x*2)
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z)
 // $E72C and $E7AA compare the absolute offsets independently in NES pixels.
@@ -282,7 +282,7 @@ export class Match {
    // $E08C places the projectile eight pixels forward. Free camera angles
    // need continuous checks from the center to avoid skipping corners.
    const offset=this.freeDrive&&!hostile?0:.5
-   this.shots.push({x:p.x+dx*offset,z:p.z+dz*offset,dx,dz,hostile,speed,owner:p,fresh:!!offset})
+   this.shots.push({x:p.x+dx*offset,z:p.z+dz*offset,dx,dz,hostile,speed,owner:p,fresh:!!offset,strong:!hostile&&this.power===3})
  }
  explode(p:Point,kind:Blast['kind']){
    this.sparks.push({x:p.x,z:p.z,kind,age:0})
@@ -303,34 +303,37 @@ export class Match {
  }
  hitTerrain(s:Shot){
    const {x,z}=s
-   if(x<0||x>=13||z<0||z>=13)return true
-   // $E604 probes both sides of the trajectory. Each tile has four bits.
+   // $E604 probes both sides. $D73C checks the sampled quarter
+   // before $E6D8 considers the upgrade carried by this projectile.
    const vertical=Math.abs(s.dz)>Math.abs(s.dx)
-   let blocked=false
+   const strong=!s.hostile&&(s.strong??this.power===3)
+   let brick=false,steel=false,eagle=false
    for(const offset of [0,-1/16]){
      const a=vertical?x+offset:x,b=vertical?z:z+offset
-     if(a<0||b<0)continue
+     if(a<0||b<0||a>=13||b>=13){steel=true;continue}
+     if(a>=6&&a<7&&b>=12){eagle=true;continue}
      const key=index(a,b),tile=this.walls.get(key)
      if(tile!==4&&tile!==9)continue
-     if(!s.hostile&&this.power===3){
-       this.damage.delete(key);this.walls.delete(key);blocked=true
-     }else if(tile===9)blocked=true
-     else{
-       const mask=this.damage.get(key)??15
-       const bit=1<<((Math.floor(a*4)&1)+2*(Math.floor(b*4)&1))
-       if(!(mask&bit))continue
-       const remaining=mask&~(vertical?(bit<4?3:12):(bit&5?5:10))
-       if(remaining)this.damage.set(key,remaining)
-       else{this.walls.delete(key);this.damage.delete(key)}
-       blocked=true
-     }
+     if(tile===9&&!strong){steel=true;continue}
+     const mask=this.damage.get(key)??15
+     const bit=1<<((Math.floor(a*4)&1)+2*(Math.floor(b*4)&1))
+     if(!(mask&bit))continue
+     const strip=vertical?(bit<4?3:12):((bit&5)?5:10)
+     const remaining=strong?0:mask&~strip
+     if(remaining)this.damage.set(key,remaining)
+     else{this.walls.delete(key);this.damage.delete(key)}
+     brick=true
    }
-   if(blocked){
-     if(!s.hostile)this.sound(this.walls.get(index(x,z))===9?13:12)
-     return true
+   if(!s.hostile){
+     if(brick)this.sound(12)
+     if(steel)this.sound(13)
    }
-   if(x>=6&&x<7&&z>=12&&z<13){this.explode(base,'base');this.sound(7);this.sound(11);this.outcome='BASE DESTRUIDA';return true}
-   return false
+   if(eagle){
+     this.explode(base,'base')
+     this.sound(7);this.sound(11)
+     this.outcome='BASE DESTRUIDA'
+   }
+   return brick||steel||eagle
  }
  hitTank(s:Shot){
    if(s.hostile){
@@ -338,12 +341,16 @@ export class Match {
      if(this.shield<=0){
        this.explode(this.player,'tank')
        this.sound(7);this.sound(8)
-       this.slide=0
+       // $E363 preserves the slide counter. Only $E413 resets it on stage entry.
        this.recovery=52
        this.power=0;this.shield=0
      }
    }else{
-     const victim=this.bots.find(b=>!b.birth&&tankHit(s,b))
+     // $E77E visits the higher slot first, even after a slot is reused.
+     let victim:Bot|undefined
+     for(const b of this.bots){
+       if(!b.birth&&tankHit(s,b)&&(!victim||b.slot>victim.slot))victim=b
+     }
      if(!victim)return false
      if(victim.carrier){this.drop();victim.carrier=false}
      if(--victim.hp>0){this.sound(14);return true}
@@ -403,11 +410,15 @@ export class Match {
      if(this.freeze)continue
      // $DC25 gives fast tanks a turn every frame; others alternate by slot.
      if(b.code===0xa0||((this.frame^b.slot)&1)){
+       let moved=false
        b.state=advance(b.state,b,this.player,this.stage.number,clock,this.stage.rules.directions,
          this.random,(dx,dz)=>{
-           b.tread^=4
-           return this.move(b,dx,dz)
+           moved=this.move(b,dx,dz)
+           return moved
          })
+       // $DD29 toggles on movement and the first pause tick. A direct
+       // reversal returns through $DD47 without changing the tracks.
+       if(moved||(b.state&0xfc)===0x88)b.tread^=4
        b.yaw=(b.state&3)*Math.PI/2
      }
    }

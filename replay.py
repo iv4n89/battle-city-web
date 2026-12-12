@@ -12,7 +12,7 @@ parser.add_argument("rom", type=Path)
 parser.add_argument("--sweep",action="store_true",help="run the scenario on each of the 35 maps")
 parser.add_argument("--stage",type=int,default=1,choices=range(1,36))
 source=parser.add_mutually_exclusive_group()
-source.add_argument("--case",choices=["patrol","fire","idle","defeat"],default="patrol")
+source.add_argument("--case",choices=["patrol","fire","idle","defeat","turns","crossing"],default="patrol")
 source.add_argument("--inputs",type=Path,help="JSON array of NES button masks, one per frame")
 parser.add_argument("--trace",type=Path,help="save the reference trace locally")
 args=parser.parse_args()
@@ -34,6 +34,9 @@ scenarios={
              [1 if i%16==0 else 0 for i in range(160)],
     "fire":[0]*40+[16+(1 if i%24==0 else 0) for i in range(760)],
     "idle":[0]*1000,
+    "turns":[0]*40+([16]*43+[0]*9+[128]*25+[0]*17+[64]*35+[32]*21+[0]*35)*4,
+    "crossing":[0]*40+[pad|(i%19==0) for i,pad in enumerate(
+        ([16]*53+[64]*33+[16]*47+[128]*94+[32]*63+[64]*61+[0]*45)*4)],
     "defeat":[0]*9000
 }
 buttons=json.loads(args.inputs.read_text()) if args.inputs else scenarios[args.case]
@@ -83,6 +86,7 @@ for frame,pad in enumerate(buttons,1):
             if 0<value<=18:
                 walls.append([26*y+x,value])
     snapshot=dict(player=[r[0x90],r[0x98],state&3 if 128<=state<224 else -1],
+        slide=r[0x103]&127,tread=r[0xb0] if 128<=state<224 else None,
         lives=r[0x51],shield=bool(r[0x89]),power=r[0x101]>>5,
         score=int(''.join(map(str,r[0x15:0x1c]))),reserve=r[0x7f],
         enemies=[[i,r[0x90+i],r[0x98+i],r[0xa0+i] if r[0xa0+i]<224 else -1]
