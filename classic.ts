@@ -1,3 +1,4 @@
+import {blastFrame,large} from './effects'
 import type {Match,Bot} from './match'
 export type Sprite=(code:number,palette:number)=>HTMLCanvasElement
 
@@ -47,11 +48,17 @@ export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],ima
    const [code,pal]=enemyFrame(game,bot)
    draw(bot.x,bot.z,code,pal)
  }
- draw(p.x,p.z,game.power*32+(Math.round(p.yaw*2/Math.PI)&3)*8+game.tread,0)
- if(game.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
+ if(game.lives>0)draw(p.x,p.z,game.power*32+(Math.round(p.yaw*2/Math.PI)&3)*8+game.tread,0)
+ if(game.lives>0&&game.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
  c.fillStyle='#fff'
  for(const s of game.shots)c.fillRect(Math.round(s.x*16)-1,Math.round(s.z*16)-1,3,3)
  layer(11)
- for(const s of game.sparks)draw(s.x,s.z,0xf1+4*Math.min(2,Math.floor(s.time*12)),3)
+ for(const s of game.sparks){
+   const code=blastFrame(s)
+   if(!code)continue
+   if(large(code)){
+     for(let j=0;j<4;j++)draw(s.x+j%2-.5,s.z+(j>>1)-.5,code+4*j,3)
+   }else draw(s.x,s.z,code,3)
+ }
  if(game.pickup&&(f&8))draw(game.pickup.x,game.pickup.z,0x81+game.pickup.kind*4,2)
 }

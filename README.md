@@ -15,7 +15,7 @@ Con la extracción ya hecha, `npm run offline` genera `dist/BattleCity.html` par
 
 ## Primera partida
 
-Selecciona **Clásico 2D** para jugar en el tablero de 208 × 208 píxeles o **Jugar en 3D** para la vista en primera persona. Defiende el águila al sur del mapa y elimina los 20 enemigos. Empiezas con tres vidas. Los disparos de ambos bandos pueden destruir la base. El agua deja pasar los proyectiles. El acero requiere la mejora máxima.
+Pulsa una tecla o toca la pantalla para saltar la entrada. Selecciona **1 PLAYER** para jugar en el tablero de 208 × 208 píxeles o **1 PLAYER 3D** para la vista en primera persona. Elige la fase con las flechas y pulsa **START** o Enter. **CONSTRUCTION** abre el editor. Defiende el águila al sur del mapa y elimina los 20 enemigos. Empiezas con tres vidas. Los disparos de ambos bandos pueden destruir la base. El agua deja pasar los proyectiles. El acero requiere la mejora máxima.
 
 Los enemigos que parpadean sueltan un objeto al recibir el primer impacto. El casco protege, el reloj congela, la pala refuerza la base, la estrella mejora tu tanque, la granada elimina a los rivales activos y el tanque da una vida. Al pasar de nivel conservas vidas, puntos y mejoras.
 
@@ -72,8 +72,14 @@ Para contrastar datos tras la extracción, instala py65 1.2.0 en un entorno de d
 
 El mismo script contrasta 8.960 combinaciones de nivel y reloj, 18 elecciones de dirección y 32 respuestas al choque. Para aislar la decisión se usa la misma entrada aleatoria en ambas implementaciones. También se comparan los parámetros de canal y el tiempo restante en 2.800 pasos de las 28 secuencias de audio, incluyendo una vuelta de cada bucle de motor.
 
+## Presentación
+
+El extractor lee las letras del cartucho y reproduce la ampliación en cuartos de ladrillo de $D8D2 y $D85E. El verificador compara las 960 posiciones de cada rótulo con la salida de la rutina original antes de añadir textos, marcadores y cursor. La segunda opción da acceso al modo 3D en lugar del segundo jugador.
+
+La entrada se desplaza durante 240 fotogramas. Una cortina gris separa el menú, la selección de fase y el tablero. Las explosiones usan gráficos de 16 × 16 y 32 × 32 de la ROM. Al perder, el aviso sube sobre el tablero y da paso al recuento. Puedes reintentar durante el recuento o esperar al rótulo final y al regreso automático a la portada.
+
 ## Límites de la comparación
 
 El motor usa pasos de 1/60 s. La comparación cubre rutinas aisladas. Aún falta contrastar partidas completas imagen a imagen. La NES calcula valores pseudoaleatorios a partir de la RAM. El port usa números aleatorios del navegador, por lo que las trayectorias pueden diferir. El bloqueo de salidas, el contacto entre tanques, la reaparición y algunas animaciones siguen siendo aproximaciones.
 
-El lector musical se ejecuta durante la extracción. Web Audio sintetiza pulso, triángulo y ruido a partir de las secuencias. La mezcla de canales, los filtros, el timbre y la sincronización con los eventos siguen siendo aproximados. Se han extraído las 28 pistas, pero hay escenas del original aún sin incorporar. Los gráficos usan una conversión aproximada de color. La portada, el menú, parte de los indicadores y la vista en primera persona son propios. Queda pendiente el multijugador.
+El lector musical se ejecuta durante la extracción. Web Audio sintetiza pulso, triángulo y ruido a partir de las secuencias. La mezcla de canales, los filtros, el timbre y la sincronización con los eventos siguen siendo aproximados. Se han extraído las 28 pistas, pero hay escenas del original aún sin incorporar. Los gráficos usan una conversión aproximada de color. El menú de pausa, parte de los indicadores y la vista en primera persona son propios. Queda pendiente el multijugador.

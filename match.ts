@@ -1,3 +1,4 @@
+import type {Blast} from './effects.ts'
 import {advance} from './ai.ts'
 export type Point={x:number,z:number}
 export type Rules={directions:number[],columns:number[],points:number[],carriers:number[],drops:number[],colors:number[],palettes:number[]}
@@ -12,7 +13,7 @@ export class Match {
  walls=new Map<number,number>()
  bots:Bot[]=[]
  shots:Shot[]=[]
- sparks:(Point & {time:number})[]=[]
+ sparks:Blast[]=[]
  player={x:4.5,z:12.5,yaw:0}
  lives=3
  reserve=0
@@ -106,7 +107,7 @@ export class Match {
      case 4:
        this.bots=this.bots.filter(b=>{
          if(b.birth>0)return true
-         this.sparks.push({x:b.x,z:b.z,time:.23})
+         this.explode(b,'tank')
          return false
        })
        if(!this.bots.length&&!this.reserve)this.outcome='VICTORIA'
@@ -158,6 +159,12 @@ export class Match {
    if(!hostile)this.sound(15)
    this.shots.push({x:p.x,z:p.z,dx:-Math.sin(p.yaw),dz:-Math.cos(p.yaw),hostile,speed,owner:p})
  }
+ explode(p:Point,kind:Blast['kind']){
+   this.sparks.push({x:p.x,z:p.z,kind,age:0})
+ }
+ ageEffects(){
+   this.sparks=this.sparks.filter(f=>++f.age<(f.kind==='impact'?9:f.kind==='tank'?36:39))
+ }
  hit(s:Shot){
    const {x,z}=s
    if(x<0||x>=13||z<0||z>=13)return true
@@ -186,10 +193,11 @@ export class Match {
      if(!s.hostile)this.sound(this.walls.get(index(x,z))===9?13:12)
      return true
    }
-   if(distance(s,base)<.43){this.sound(7);this.sound(11);this.outcome='BASE DESTRUIDA';return true}
+   if(distance(s,base)<.43){this.explode(base,'base');this.sound(7);this.sound(11);this.outcome='BASE DESTRUIDA';return true}
    if(s.hostile){
      if(distance(s,this.player)>.29)return false
      if(this.shield<=0){
+       this.explode(this.player,'tank')
        this.sound(7);this.sound(8)
        this.slide=0
        if(--this.lives===0)this.outcome='FIN DE PARTIDA'
@@ -201,6 +209,7 @@ export class Match {
      if(!victim)return false
      if(victim.carrier){this.drop();victim.carrier=false}
      if(--victim.hp>0){this.sound(14);return true}
+     this.explode(victim,'tank')
      this.sound(10)
      const type=(victim.code-128)/32
      this.kills[type]++
@@ -221,7 +230,7 @@ export class Match {
    }
    if(this.freeze)this.freeze--
    if(this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
-   this.sparks=this.sparks.filter(f=>(f.time-=dt)>0)
+   this.ageEffects()
    if(shoot&&this.reload<=0&&this.shots.filter(s=>!s.hostile).length<(this.power>=2?2:1)){
      this.fire(this.player,false);this.reload=.12
    }
@@ -247,7 +256,11 @@ export class Match {
      const steps=Math.ceil(speed*dt/.08)
      for(let i=0;i<steps&&!this.outcome;i++){
        s.x+=s.dx*speed*dt/steps;s.z+=s.dz*speed*dt/steps
-       if(this.hit(s)){this.sparks.push({x:s.x,z:s.z,time:.23});return false}
+       const before=this.sparks.length
+       if(this.hit(s)){
+         if(this.sparks.length===before)this.explode(s,'impact')
+         return false
+       }
      }
      return true
    })

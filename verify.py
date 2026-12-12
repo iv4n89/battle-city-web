@@ -97,3 +97,38 @@ for track_id,track in enumerate(data['tracks']):
             assert ram[pos+7]==duration-tick
             frames+=1
 print(f'{frames} ticks de audio verificados en {len(data["tracks"])} secuencias')
+
+# $D85E only needs the buffered CHR reads at $2007, with increment 1.
+class PatternMemory(list):
+    address=0
+    latch=0
+    def __setitem__(self,key,value):
+        if key==0x2006:
+            self.address=((self.address<<8)|value)&0xffff
+        super().__setitem__(key,value)
+    def __getitem__(self,key):
+        if key==0x2007:
+            result=self.latch
+            self.latch=chr_rom[self.address]
+            self.address+=1
+            return result
+        return super().__getitem__(key)
+
+chr_rom=Path(sys.argv[1]).read_bytes()[0x4010:]
+cpu=MPU(memory=PatternMemory(ram))
+for name,lines in [('title',[(26,46,0xd299),(60,86,0xd2a0)]),
+                   ('over',[(60,70,0xd343),(60,120,0xd348)])]:
+    cpu.memory[0x400:0x800]=[0]*1024
+    cpu.memory[0x60]=0
+    for x,y,address in lines:
+        cpu.memory[0x56:0x58]=[x,y]
+        cpu.memory[0x13:0x15]=[address&255,address>>8]
+        cpu.pc=0xd8d2
+        for _ in range(60000):
+            if cpu.pc==0xd8f5:
+                break
+            cpu.step()
+        else:
+            raise RuntimeError(hex(cpu.pc))
+    assert cpu.memory[0x400:0x7c0]==data['presentation'][name]
+print("Portada y Game Over verificados contra $D8D2")

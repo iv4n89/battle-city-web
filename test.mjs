@@ -50,3 +50,15 @@ test('audio extraído y síntesis PCM',{skip:!process.env.ROM},async()=>{
    assert.ok(samples.some(v=>Math.abs(v)>.001),'silencio en pista '+id)
  }
 })
+test('extrae los rótulos y los gráficos de fin de partida',{skip:!process.env.ROM},()=>{
+ const {presentation:p,sprites,eagle,ruins}=extract(readFileSync(process.env.ROM))
+ assert.deepEqual(p.palette,[15,22,22,48])
+ assert.deepEqual([p.title,p.over].map(map=>map.filter(Boolean).length),[101,107])
+ for(const map of [p.title,p.over]){
+   assert.equal(map.length,960)
+   assert.ok(map.every(id=>id>=0&&id<16))
+ }
+ assert.notDeepEqual(ruins,eagle)
+ for(const id of [0x79,0x7d,0xd1,0xd5,0xd9,0xdd,0xe1,0xe5,0xe9,0xed,0xf1,0xf5,0xf9])
+   assert.equal(sprites[id].length,256)
+})

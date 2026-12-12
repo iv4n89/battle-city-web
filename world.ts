@@ -1,3 +1,4 @@
+import {blastFrame,large} from './effects'
 import * as T from 'three'
 import {Match,type Stage} from './match'
 import {enemyFrame,type Sprite} from './classic'
@@ -23,6 +24,7 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
    mesh.position.set(x,y,z)
    mesh.scale.set(w,h,d)
    scene.add(mesh)
+   return mesh
  }
  box(6.5,-.06,6.5,13,.1,13,floor)
  for(const i of [-.25,13.25]){
@@ -57,30 +59,39 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
  const face=new T.MeshBasicMaterial({map:emblem})
  const glow=new T.MeshBasicMaterial({color:0xffef99})
  const hot=new T.MeshBasicMaterial({color:0xff6a24})
+ const baseMeshes:T.Object3D[]=[]
  if(combat){
    // The upper sign stays visible over the one-unit brick enclosure.
-   box(6.5,.44,12.5,.87,.87,.87,face)
+   baseMeshes.push(box(6.5,.44,12.5,.87,.87,.87,face))
    const sign=new T.Sprite(badge)
    sign.scale.setScalar(.92)
    sign.position.set(6.5,1.49,12.5)
-   scene.add(sign)
+   scene.add(sign);baseMeshes.push(sign)
  }
  const sheets=new Map<number,T.CanvasTexture>()
- const models=Array.from({length:5},()=>{
+ function makeSprite(){
    const m=new T.Sprite(new T.SpriteMaterial({alphaTest:.5}))
    scene.add(m)
    return m
- })
+ }
+ const models=Array.from({length:5},makeSprite)
  function show(i:number,x:number,z:number,code:number,palette:number){
    const key=code*4+palette
    let map=sheets.get(key)
    if(!map){
-     map=new T.CanvasTexture(sprite(code,palette))
+     let art=sprite(code,palette)
+     if(large(code)){
+       art=document.createElement('canvas')
+       art.width=art.height=32
+       for(let j=0;j<4;j++)art.getContext('2d')!.drawImage(sprite(code+4*j,palette),j%2*16,(j>>1)*16)
+     }
+     map=new T.CanvasTexture(art)
      map.colorSpace=T.SRGBColorSpace
      map.magFilter=map.minFilter=T.NearestFilter
      sheets.set(key,map)
    }
-   const m=models[i]
+   const m=models[i]??(models[i]=makeSprite())
+   m.scale.setScalar(large(code)?2:1)
    m.visible=true
    m.position.set(x,.5,z)
    m.material.map=map
@@ -107,7 +118,12 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
      m.rotation.set(size,2*size,size)
    }
    for(const s of game.shots)effect(s.x,s.z,.105,s.hostile?hot:glow)
-   for(const s of game.sparks)effect(s.x,s.z,s.time*2.2,s.time>.14?glow:hot)
+   for(const m of baseMeshes)m.visible=game.outcome!=='BASE DESTRUIDA'
+   let next=5
+   for(const s of game.sparks){
+     const code=blastFrame(s)
+     if(code)show(next++,s.x,s.z,code,3)
+   }
    for(let i=count;i<effects.length;i++)effects[i].visible=false
  }
  updateScene()
@@ -186,5 +202,5 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    cancelAnimationFrame(raf)
    scene?.stop()
  }
- return {game,input,retro,stop,moving:()=>moving,pause(value:boolean){paused=value;keys.clear();input.x=input.z=0;input.fire=input.tap=false}}
+ return {game,input,retro,stop,render:()=>scene?.draw(),moving:()=>moving,pause(value:boolean){paused=value;keys.clear();input.x=input.z=0;input.fire=input.tap=false}}
 }

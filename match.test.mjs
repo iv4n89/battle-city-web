@@ -125,3 +125,18 @@ test('hielo, parada y reloj de la fortificación',()=>{
  g.collect(2);assert.equal(g.fort,1217)
  g.collect(1);assert.equal(g.freeze,577)
 })
+test('las explosiones terminan incluso con la partida detenida',async()=>{
+ const {blastFrame,large}=await import('./effects.ts')
+ const m=new Match(empty(),stage)
+ m.sparks=['impact','tank','base'].map(kind=>({kind,age:0,x:1,z:1}))
+ const frames=m.sparks.map(()=>[])
+ for(let tick=0;tick<39;tick++){
+   for(const s of m.sparks)frames[['impact','tank','base'].indexOf(s.kind)].push(blastFrame(s))
+   m.ageEffects()
+ }
+ assert.deepEqual(frames.map(f=>f.length),[9,36,39])
+ assert.deepEqual([...new Set(frames[0])],[0xf1,0xf5,0xf9])
+ assert.deepEqual(frames[1].filter((_,i)=>i%6===0),[0xf1,0xf5,0xf9,0xd1,0xe1,0xf9])
+ assert.ok(frames[2].some(large))
+ assert.deepEqual(m.sparks,[])
+})

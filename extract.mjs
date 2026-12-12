@@ -1,3 +1,4 @@
+import {readPresentation} from './presentation.mjs'
 import {readTracks} from './music.mjs'
 import {readFileSync, mkdirSync, writeFileSync} from 'node:fs'
 import {createHash} from 'node:crypto'
@@ -39,7 +40,8 @@ export function extract(rom) {
   }
   const sprites={}
   for(let code=0;code<256;code+=4)sprites[code]=sprite(code)
-  for(const code of [0x29,0x2d,0x81,0x85,0x89,0x8d,0x91,0x95,0xa1,0xa5,0xa9,0xad,0xf1,0xf5,0xf9,0xfd])
+  for(let code=0xd1;code<=0xed;code+=4)sprites[code]=sprite(code)
+  for(const code of [0x79,0x7d,0x29,0x2d,0x81,0x85,0x89,0x8d,0x91,0x95,0xa1,0xa5,0xa9,0xad,0xf1,0xf5,0xf9,0xfd])
     sprites[code]=sprite(code)
   const bricks=Array.from({length:16},(_,i)=>decode([i,i,i,i]))
   const rules={
@@ -51,7 +53,7 @@ export function extract(rom) {
     colors:Array.from(rom.subarray(0x2013,0x201b)),
     palettes:Array.from(rom.subarray(0x1565,0x1575))
   }
-  return {levels,tiles,eagle,eaglePalette,waves,sprites,rules,bricks,tracks:readTracks(rom)}
+  return {presentation:readPresentation(rom),ruins:decode([0xcc,0xce,0xcd,0xcf]),levels,tiles,eagle,eaglePalette,waves,sprites,rules,bricks,tracks:readTracks(rom)}
 }
 if(import.meta.url===pathToFileURL(process.argv[1]).href){
   const data=extract(readFileSync(process.argv[2]))
