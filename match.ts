@@ -42,6 +42,7 @@ export class Match {
  get round(){return this.stage.round??this.stage.number}
  popup?:Point & {ticks:number}
  beginStage(){
+   this.cooldown++ // The first slot was reserved by the constructor.
    this.shield=0
    this.recovery=28
  }
@@ -218,7 +219,8 @@ export class Match {
  fire(p:Point & {yaw:number},hostile:boolean){
    const speed=(hostile?(p as Bot).code===192:this.power>0)?15:7.5
    if(!hostile)this.sound(15)
-   const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw)
+   const axis=(v:number)=>this.freeDrive&&!hostile?v:Math.round(v)
+   const dx=axis(-Math.sin(p.yaw)),dz=axis(-Math.cos(p.yaw))
    // $E08C places the projectile eight pixels forward. Free camera angles
    // need continuous checks from the center to avoid skipping corners.
    const offset=this.freeDrive&&!hostile?0:.5
@@ -239,6 +241,9 @@ export class Match {
    })
  }
  hit(s:Shot){
+   return this.hitTerrain(s)||this.hitTank(s)
+ }
+ hitTerrain(s:Shot){
    const {x,z}=s
    if(x<0||x>=13||z<0||z>=13)return true
    // $E604 probes both sides of the trajectory. Each tile has four bits.
@@ -267,14 +272,16 @@ export class Match {
      return true
    }
    if(x>=6&&x<7&&z>=12&&z<13){this.explode(base,'base');this.sound(7);this.sound(11);this.outcome='BASE DESTRUIDA';return true}
+   return false
+ }
+ hitTank(s:Shot){
    if(s.hostile){
      if(!this.active||!tankHit(s,this.player))return false
      if(this.shield<=0){
        this.explode(this.player,'tank')
        this.sound(7);this.sound(8)
        this.slide=0
-       if(--this.lives===0)this.outcome='FIN DE PARTIDA'
-       else this.recovery=52
+       this.recovery=52
        this.power=0;this.shield=0
      }
    }else{
@@ -299,10 +306,15 @@ export class Match {
    if(this.recovery&&(this.frame&3)!==2){
      this.recovery--
      if(this.recovery===28){
-       Object.assign(this.player,{x:4.5,z:12.5,yaw:0})
-       this.tread=0
+       // $DE0D charges the life after the explosion, before the next star.
+       if(--this.lives===0){
+         this.recovery=0
+       }else{
+         Object.assign(this.player,{x:4.5,z:12.5,yaw:0})
+         this.tread=0
+       }
      }
-     if(!this.recovery)this.shield=(192-((this.frame&63)||64))/60
+     if(this.active)this.shield=(192-((this.frame&63)||64))/60
    }
    if(this.fort){
      this.fort--
@@ -326,10 +338,9 @@ export class Match {
    if(shoot&&this.active&&(this.impacts.get(this.player)?.length??0)+this.shots.filter(s=>!s.hostile).length<(this.power>=2?2:1)){
      this.fire(this.player,false)
    }
-   if(this.cooldown>0)this.cooldown--
-   else if(this.reserve&&this.bots.length<4)this.spawnNext()
    const clock=(this.frame>>6)&255
-   for(const b of this.bots){
+   const slots=[...this.bots].sort((a,b)=>b.slot-a.slot)
+   for(const b of slots){
      if(b.birth){if((this.frame^b.slot)&1)b.birth--;continue}
      if(this.freeze)continue
      // $DC25 gives fast tanks a turn every frame; others alternate by slot.
@@ -341,22 +352,34 @@ export class Match {
          })
        b.yaw=(b.state&3)*Math.PI/2
      }
+   }
+   // $E162 checks every active slot after all movement, including a tank
+   // that finished appearing on this tick.
+   for(const b of slots){
+     if(b.birth||this.freeze)continue
      if(!(this.random()&31)&&!this.impacts.has(b)&&!this.shots.some(s=>s.owner===b))this.fire(b,true)
    }
+   if(this.cooldown>0)this.cooldown--
+   else if(this.reserve&&this.bots.length<4)this.spawnNext()
    this.occupied.clear()
+   const classic=!this.freeDrive
+   const impact=(s:Shot,before:number)=>{
+     if(s.owner)this.impacts.set(s.owner,[...this.impacts.get(s.owner)??[],this.frame+9])
+     if(this.sparks.length===before)this.explode(s,'impact')
+     return false
+   }
    this.shots=this.shots.filter(s=>{
      // $C2F2 moves existing projectiles before $C2FB creates new ones.
      const speed=s.fresh?0:s.speed
      s.fresh=false
-     const steps=Math.max(1,Math.ceil(speed*dt/.08))
+     // $E604 samples normal shots on alternate frames by slot parity.
+     const slot=s.hostile?(s.owner as Bot)?.slot??0:0
+     const check=s.speed===15||((slot^this.frame)&1)
+     const steps=classic?1:Math.max(1,Math.ceil(speed*dt/.08))
      for(let i=0;i<steps&&!this.outcome;i++){
        s.x+=s.dx*speed*dt/steps;s.z+=s.dz*speed*dt/steps
        const before=this.sparks.length
-       if(this.hit(s)){
-         if(s.owner)this.impacts.set(s.owner,[...this.impacts.get(s.owner)??[],this.frame+9])
-         if(this.sparks.length===before)this.explode(s,'impact')
-         return false
-       }
+       if(classic?check&&this.hitTerrain(s):this.hit(s))return impact(s,before)
      }
      return true
    })
@@ -367,7 +390,16 @@ export class Match {
      if(b){cancelled.add(a);cancelled.add(b)}
    }
    if(cancelled.size)this.shots=this.shots.filter(s=>!cancelled.has(s))
+   // $E910 cancels opposing shots before $E70C tests tank hits.
+   if(classic)this.shots=this.shots.filter(s=>{
+     const before=this.sparks.length
+     if(!this.hitTank(s))return true
+     // $E757 frees the shot immediately if the shield absorbed it.
+     if(s.hostile&&this.shield>0)return false
+     return impact(s,before)
+   })
    // $E972 runs after projectile collisions.
    if(this.active&&this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
+   if(!this.lives&&!this.outcome)this.outcome='FIN DE PARTIDA'
  }
 }

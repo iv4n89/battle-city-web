@@ -1,0 +1,91 @@
+"""Run a deterministic single-player stage from the first gameplay tick."""
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+from py65.devices.mpu6502 import MPU
+
+parser=argparse.ArgumentParser()
+parser.add_argument("rom", type=Path)
+parser.add_argument("--stage",type=int,default=1,choices=range(1,36))
+source=parser.add_mutually_exclusive_group()
+source.add_argument("--case",choices=["patrol","fire","idle","defeat"],default="patrol")
+source.add_argument("--inputs",type=Path,help="JSON array of NES button masks, one per frame")
+parser.add_argument("--trace",type=Path,help="save the reference trace locally")
+args=parser.parse_args()
+rom=args.rom.read_bytes()
+if hashlib.sha256(rom).hexdigest()!='166ec235b062aa337045832843e2916f96f12dcf08972ad747016dbe77db761c':
+    parser.error("Copia incompatible")
+scenarios={
+    "patrol":[0]*40+[16]*120+[0]*80+[32]*120+[0]*140+[128]*8+
+             [1 if i%16==0 else 0 for i in range(160)],
+    "fire":[0]*40+[16+(1 if i%24==0 else 0) for i in range(760)],
+    "idle":[0]*1000,
+    "defeat":[0]*9000
+}
+buttons=json.loads(args.inputs.read_text()) if args.inputs else scenarios[args.case]
+if not isinstance(buttons,list) or not buttons or not all(type(v)==int and 0<=v<=255 and not v&12 for v in buttons):
+    parser.error("Se esperan máscaras de mando sin Start ni Select")
+cpu=MPU()
+r=cpu.memory
+r[0xc000:]=rom[16:16400]
+# Replace only the wait for video sync. The harness advances the clock.
+r[0xd8f6]=0x60
+def call(address):
+    cpu.pc=address
+    cpu.stPushWord(0x7fff)
+    for _ in range(100000):
+        if cpu.pc==0x8000:
+            return
+        if cpu.pc==0xd8f6:
+            r[12]=0
+        if cpu.pc==0xd466:
+            random.append(cpu.a)
+        cpu.step()
+    raise RuntimeError(hex(cpu.pc))
+
+random=[]
+r[0x51],r[0x6c],r[0x85]=3,5,args.stage
+call(0xc9b0)
+cpu.a=args.stage
+call(0xf000)
+call(0xcaf5)
+call(0xc331)
+frames=[]
+previous=0
+for frame,pad in enumerate(buttons,1):
+    random=[]
+    r[6],r[8]=pad,pad&~previous
+    previous=pad
+    r[10],r[11],r[12]=(frame>>6)&255,frame&255,0
+    call(0xc2e6)
+    call(0xe23b)
+    state=r[0xa0]
+    walls=[]
+    for y in range(26):
+        for x in range(26):
+            value=r[0x442+y*32+x]
+            if 0<value<=18:
+                walls.append([26*y+x,value])
+    snapshot=dict(player=[r[0x90],r[0x98],state&3 if 128<=state<224 else -1],
+        lives=r[0x51],shield=bool(r[0x89]),power=r[0x101]>>5,
+        score=int(''.join(map(str,r[0x15:0x1c]))),reserve=r[0x7f],
+        enemies=[[i,r[0x90+i],r[0x98+i],r[0xa0+i] if r[0xa0+i]<224 else -1]
+                 for i in range(2,6) if r[0xa0+i]>=128],
+        shots=sorted([[int(2<=i<=7),r[0xb8+i],r[0xc2+i]] for i in range(10) if r[0xcc+i]>>4==4]),
+        walls=walls,base=r[0x68]==128,
+        item=[r[0x86],r[0x87],r[0x88]] if r[0x86] and not r[0x62] else None)
+    frames.append([pad,random,snapshot])
+    if not snapshot['base'] or not r[0x51] or not r[0x80]:
+        break
+outcome=('BASE DESTRUIDA' if not snapshot['base'] else 'FIN DE PARTIDA' if not r[0x51]
+         else 'VICTORIA' if not r[0x80] else '')
+trace=json.dumps(dict(stage=args.stage,frames=frames,outcome=outcome))
+if args.trace:
+    if not args.trace.name.endswith(".trace.json"):
+        parser.error("La traza debe terminar en .trace.json")
+    with args.trace.open("x") as output:
+        output.write(trace)
+result=subprocess.run(['node','--experimental-strip-types','replay.mjs',str(args.rom)],input=trace,text=True)
+raise SystemExit(result.returncode)

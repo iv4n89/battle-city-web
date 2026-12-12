@@ -16,7 +16,7 @@ test('un impacto elimina una franja de ladrillo, pero el acero resiste',()=>{
  const level=empty()
  level[147]=4
  const m=new Match(level,stage)
- m.tick(.05,true);m.tick(.05,false)
+ m.tick(1/60,true);m.tick(1/60,false);m.tick(1/60,false)
  assert.equal(m.damage.size,2)
  assert.deepEqual([...m.damage.values()],[3,3])
  assert.equal(level[147],4)
@@ -39,7 +39,7 @@ test('escudo, pérdida de vidas y derrota',()=>{
  hit();assert.equal(m.lives,3)
  for(let i=0;i<3;i++){
    m.shield=0;hit()
-   if(i===2)break
+   assert.equal(m.lives,3-i)
    assert.equal(m.active,false)
    assert.equal(hit(),false)
    m.freeze=200
@@ -48,7 +48,8 @@ test('escudo, pérdida de vidas y derrota',()=>{
      m.tick(1/60,false)
      assert.equal(m.player.x,4.5)
    }
-   assert.ok(m.shield>2&&m.shield<=3.2)
+   assert.equal(m.lives,2-i)
+   if(i<2)assert.ok(m.shield>2&&m.shield<=3.2)
  }
  assert.equal(m.outcome,'FIN DE PARTIDA')
  assert.equal(new Match(empty(),stage).lives,3)
@@ -165,6 +166,8 @@ test('el impacto ocupa su ranura durante nueve fotogramas',()=>{
  m.tick(1/60,true)
  assert.equal(m.shots.length,1)
  m.tick(1/60,true)
+ assert.equal(m.shots.length,1)
+ m.tick(1/60,true)
  for(let i=0;i<8;i++)m.tick(1/60,true)
  assert.equal(m.shots.length,0)
  m.tick(1/60,true)
@@ -210,4 +213,23 @@ test('el último rápido retiene su hueco durante 24 imágenes',()=>{
  assert.equal(g.outcome,'')
  g.tick(1/60,false)
  assert.equal(g.outcome,'VICTORIA')
+})
+test('el escudo libera el disparo y permite otro intento en la imagen siguiente',()=>{
+ const g=new Match(empty(),stage)
+ const b=g.bots[0]
+ Object.assign(b,{birth:0,x:4.5,z:11.5})
+ g.random=()=>255
+ g.shots.push({x:4.5,z:12,dx:0,dz:1,speed:7.5,hostile:true,owner:b})
+ g.tick(1/60,false)
+ assert.equal(g.shots.length,0)
+ assert.equal(g.impacts.has(b),false)
+ assert.equal(g.sparks.length,0)
+})
+test('un proyectil vertical respeta las dos mitades de la cuadrícula',()=>{
+ const g=new Match(empty(),stage)
+ const b=g.bots[0]
+ Object.assign(b,{x:.5,z:1,yaw:Math.PI,birth:0})
+ g.fire(b,true)
+ assert.equal(Math.abs(g.shots[0].dx),0)
+ assert.equal(g.shots[0].x,.5)
 })

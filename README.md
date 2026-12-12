@@ -4,6 +4,12 @@ Prototipo nativo en TypeScript, Canvas y Three.js. Requiere Node 22.12+ y un nav
 
 [Auditoría de fidelidad, pruebas y diferencias pendientes](FIDELIDAD.md)
 
+## GitHub Pages
+
+Cada envío a `main` ejecuta las pruebas sin ROM y compila con `npm run pages`. El flujo de GitHub Actions publica solo `pages-dist`, con rutas relativas y la copia de `public` deshabilitada. Como configuración inicial hay que elegir **GitHub Actions** en **Settings → Pages → Source**. El flujo también permite un despliegue manual desde Actions.
+
+Pulsa Enter o toca la pantalla para elegir tu copia japonesa en formato .nes. El navegador comprueba su SHA-256 y extrae los datos en memoria. Al recargar hay que volver a elegir el archivo. Se necesita HTTPS o localhost para la comprobación. El HTML autónomo con datos incorporados se genera por separado para uso local.
+
 ## Uso local
 
 ```sh
@@ -92,6 +98,6 @@ Cada uno de los cuatro modelos se genera a partir del patrón frontal de 16 × 1
 
 ## Límites de la comparación
 
-El motor usa pasos de 1/60 s. La comparación cubre rutinas aisladas. Aún falta contrastar partidas completas imagen a imagen. La NES calcula valores pseudoaleatorios a partir de la RAM. El port usa números aleatorios del navegador, por lo que las trayectorias pueden diferir. La aparición inicial, los encuentros con varios tanques, los impactos simultáneos y algunas animaciones siguen pendientes de comparación en partidas completas.
+El motor usa pasos de 1/60 s. La comparación cubre rutinas aisladas y secuencias de juego con entradas controladas. Consulta FIDELIDAD.md para reproducirlas. La NES calcula valores pseudoaleatorios a partir de la RAM. El port usa números aleatorios del navegador, por lo que las trayectorias pueden diferir. La aparición inicial, los encuentros con varios tanques, los impactos simultáneos y algunas animaciones siguen pendientes de comparación en partidas completas.
 
 El lector musical se ejecuta durante la extracción. Web Audio sintetiza pulso, triángulo y ruido a partir de las secuencias. La mezcla de canales, los filtros, el timbre y la sincronización con los eventos siguen siendo aproximados. Se han extraído las 28 pistas, pero hay escenas del original aún sin incorporar. Los gráficos usan una conversión aproximada de color. El menú de pausa, parte de los indicadores y la vista en primera persona son propios. Queda pendiente el multijugador.
