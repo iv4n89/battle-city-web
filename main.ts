@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {campaign} from './campaign'
 import {Sound,type Track} from './sound'
 import {classic,spriteCache,type Sprite} from './classic'
 import type {Rules} from './match'
@@ -13,7 +14,6 @@ const canvas=document.querySelector('canvas')!
 const c=canvas.getContext('2d')!
 const gold='#ffcc54', white='#fff2d6', dark='#100e21', muted='#baaec9'
 const names=['Ladrillo derecho','Ladrillo inferior','Ladrillo izquierdo','Ladrillo superior','Ladrillo','Acero derecho','Acero inferior','Acero izquierdo','Acero superior','Acero','Agua','Bosque','Hielo','Vacío']
-const palettes=[['#000','#a65425','#762710','#929292'],['#000','#c1efff','#888','#2858cb'],['#000','#80d329','#287300','#154500'],['#000','#777','#bbb','#fff']]
 type Screen='closing'|'opening'|'stage'|'ending'|'over'|'result'|'title'|'editor'|'play'|'pause'
 type Action=()=>void
 type Target={x:number,y:number,w:number,h:number,action:Action,index?:number}
@@ -30,7 +30,7 @@ let world:ReturnType<typeof explore>|undefined
 let targets:Target[]=[], options:Action[]=[]
 let boardX=0,boardY=0,painting=false,message='',until=0
 const order=[4,9,10,11,12,13,0,1,2,3,5,6,7,8]
-const number=()=>String(level+1).padStart(2,'0')
+const number=()=>String(world?.game.round??level+1).padStart(2,'0')
 function resize(){
  portrait=innerWidth/innerHeight<1.32
  const scale=Math.min(innerWidth/(portrait?288:410),innerHeight/(portrait?444:270))
@@ -60,6 +60,7 @@ function animateTally(now:number){
  const end=32+4*30+9*world.game.kills.reduce((a,b)=>a+b,0)+9+90
  if(tally<end)animation=requestAnimationFrame(animateTally)
  else if(world.game.outcome!=='VICTORIA')goto('over')
+ else play(true,world.retro,true)
 }
 function goto(next:Screen){
  cancelAnimationFrame(animation)
@@ -98,6 +99,9 @@ function play(combat=false,retro=false,advance=false){
  sound.clear()
  sound.unlock()
  const previous=advance?world?.game:undefined
+ const round=previous?campaign(previous.round).next:world?.game.round??level+1
+ const {map,difficulty}=campaign(round)
+ level=map
  world?.stop();world=undefined
  try{
    world=explore(document.body,levels[level],images,goldenEagle,combat,()=>{
@@ -106,11 +110,12 @@ function play(combat=false,retro=false,advance=false){
        if(world?.game.combat)sound.motor(world.moving())
        draw()
      }
-   },{rules,wave:waves[level],number:level+1},retro,sprite)
+   },{rules,wave:waves[difficulty-1],number:difficulty,round},retro,sprite)
    if(previous){
      world.game.score=previous.score
      world.game.lives=previous.lives
      world.game.power=previous.power
+     world.game.bonusLife=previous.bonusLife
    }
    if(combat){
      world.game.sound=id=>sound.play(id)
@@ -156,7 +161,7 @@ function animate(now:number){
  else if(screen==='ending'){
    const game=world!.game
    if(frame>=(game.outcome==='VICTORIA'?128:256)){goto('result');return}
-   for(let i=sceneFrame;i<frame;i++)game.ageEffects()
+   for(let i=sceneFrame;i<frame;i++){game.frame++;game.ageEffects()}
    world!.render()
    sceneFrame=frame
    draw()
@@ -436,7 +441,7 @@ function draw(){
    rect(x-86,y+157,172,1,white)
    if(tally>=start+9)text('TOTAL  '+count,x,y+165,white,8,'center')
    menu(x-58,y+194,[
-     [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{const retro=world?.retro;if(won)change(1);play(true,retro,won)}],
+     [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{const retro=world?.retro;play(true,retro,won)}],
      ['MENÚ PRINCIPAL',()=>leave('title')]])
  }
  if(screen==='pause'){
@@ -526,13 +531,14 @@ async function start(){
  document.fonts.add(await face.load())
  const response=await fetch(document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json')
  if(!response.ok || !response.headers.get('content-type')?.includes('json'))throw Error('Datos ausentes')
- const data:{presentation:Screens,ruins:number[],tracks:Track[],rules:Rules,bricks:number[][],waves:number[][],sprites:Record<number,number[]>,levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await response.json()
- if(!data.presentation)throw Error('Vuelve a ejecutar npm run extract')
+ const data:{scenery:{attributes:number[],palettes:number[]},presentation:Screens,ruins:number[],tracks:Track[],rules:Rules,bricks:number[][],waves:number[][],sprites:Record<number,number[]>,levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await response.json()
+ if(!data.presentation||!data.scenery)throw Error('Vuelve a ejecutar npm run extract')
  sheets=makeScreens(data.presentation)
  sheets.scores(lastScore,best)
  sound.tracks=data.tracks
  rules=data.rules;waves=data.waves;sprite=spriteCache(data.sprites,rules.palettes)
- const nes:Record<number,string>={0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666'}
+ const nes:Record<number,string>={0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666',
+   0x3c:'#a4e4fc',0x10:'#adadad',0x12:'#1c2cbb',0x29:'#80d329',0x09:'#287300',0x0b:'#154500',0x20:'#fff'}
  function emblem(colors:string[],pattern=data.eagle){
    const tile=document.createElement('canvas')
    tile.width=tile.height=16
@@ -548,12 +554,15 @@ async function start(){
  goldenEagle=emblem(['','#ae6018','#b44914','#ffcd48'])
  levels=data.levels
  original=structuredClone(levels)
- images=data.tiles.concat(data.bricks).map((pixels,id)=>{
+ images=data.tiles.concat(data.bricks,[data.tiles[10],data.tiles[10]]).map((pixels,id)=>{
    const tile=document.createElement('canvas')
    tile.width=tile.height=16
    const ctx=tile.getContext('2d')!
+   const terrain=id>=30?10:id>=14?4:id
+   const bank=id>=30?id-29:0
+   const offset=16*bank+data.scenery.attributes[terrain]*4
    pixels.forEach((v,i)=>{
-     ctx.fillStyle=palettes[id>=14||id<5?0:id<10?3:id===10?1:id===11?2:3][v]
+     ctx.fillStyle=nes[data.scenery.palettes[offset+v]]
      ctx.fillRect(i%16,i>>4,1,1)
    })
    return tile

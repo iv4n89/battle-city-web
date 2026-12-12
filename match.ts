@@ -2,7 +2,7 @@ import type {Blast} from './effects.ts'
 import {advance} from './ai.ts'
 export type Point={x:number,z:number}
 export type Rules={directions:number[],columns:number[],points:number[],carriers:number[],drops:number[],colors:number[],palettes:number[]}
-export type Stage={rules:Rules,wave:number[],number:number}
+export type Stage={rules:Rules,wave:number[],number:number,round?:number}
 export type Bot=Point & {yaw:number,state:number,slot:number,tread:number,code:number,hp:number,carrier:boolean,birth:number}
 type Shot=Point & {dx:number,dz:number,hostile:boolean,speed:number,owner:Point,fresh?:boolean}
 export const index=(x:number,z:number)=>Math.floor(z*2)*26+Math.floor(x*2)
@@ -38,6 +38,21 @@ export class Match {
  random=()=>Math.floor(Math.random()*256)
  kills=[0,0,0,0]
  score=0
+ bonusLife=false
+ get round(){return this.stage.round??this.stage.number}
+ popup?:Point & {ticks:number}
+ beginStage(){
+   this.shield=0
+   this.recovery=28
+ }
+ award(points:number){
+   this.score+=points
+   if(!this.bonusLife&&this.score>=20000){
+     this.bonusLife=true
+     this.lives++
+     this.sound(4);this.sound(5)
+   }
+ }
  frame=0
  tread=0
  power=0
@@ -82,12 +97,13 @@ export class Match {
  spawnNext(){
    const {rules,wave,number}=this.stage
    const x=rules.columns[this.spawn%3]
-   if([this.player,...this.bots].some(b=>distance({x,z:.5},b)<.8))return
+   // $DB48 tests the slot, not the distance to the spawn point.
+   const slot=[5,4,3,2].find(i=>!this.bots.some(b=>b.slot===i)&&!this.sparks.some(s=>s.slot===i))
+   if(slot===undefined)return
    const code=wave[this.spawn++]
    const carrier=rules.carriers.includes(this.spawn)
-   if(carrier)this.pickup=undefined
-   const slot=[5,4,3,2].find(i=>!this.bots.some(b=>b.slot===i))!
-   this.bots.push({x,z:.5,yaw:Math.PI,state:0xa2,slot,tread:0,code,carrier,hp:code===224?4:1,birth:56})
+   if(carrier){this.pickup=undefined;this.popup=undefined}
+   this.bots.push({x,z:.5,yaw:Math.PI,state:0xa2,slot,tread:0,code,carrier,hp:code===224?4:1,birth:28})
    this.reserve--
    this.cooldown=190-4*number
  }
@@ -99,12 +115,14 @@ export class Match {
      choices.push({x,z})
    }
    this.sound(9)
-   this.pickup={...choices[Math.floor(Math.random()*choices.length)],kind:drops[Math.floor(Math.random()*8)]}
+   this.popup=undefined
+   this.pickup={...choices[this.random()%choices.length],kind:drops[this.random()&7]}
  }
  collect(kind:number){
    const phase=this.frame&63
+   if(this.pickup)this.popup={...this.pickup,ticks:50}
    this.pickup=undefined
-   this.score+=500
+   this.award(500)
    this.sound(6)
    switch(kind){
      case 0:this.shield=(640-phase)/60;break
@@ -112,12 +130,12 @@ export class Match {
      case 2:this.protect(9);this.fort=1280-phase;break
      case 3:this.power=Math.min(3,this.power+1);break
      case 4:
+       this.sound(10)
        this.bots=this.bots.filter(b=>{
          if(b.birth>0)return true
-         this.explode(b,'tank')
+         this.destroyBot(b,false)
          return false
        })
-       if(!this.bots.length&&!this.reserve)this.outcome='VICTORIA'
        break
      case 5:this.lives++;this.sound(4);this.sound(5);break
    }
@@ -128,8 +146,37 @@ export class Match {
    }
    return !this.combat||distance({x,z},base)>.62
  }
+ // $E181 marks occupied half-cells before any tank moves. All eight
+ // slots read this same grid until $E1FA clears it after movement.
+ occupied=new Set<number>()
+ markTanks(){
+   this.occupied.clear()
+   const mark=({x,z}:Point)=>{
+     const k=index(x,z)
+     this.occupied.add(k)
+     if(Number.isInteger(2*x))this.occupied.add(k-1)
+     if(Number.isInteger(2*z))this.occupied.add(k-26)
+   }
+   if(this.active)mark(this.player)
+   for(const b of this.bots)if(!b.birth)mark(b)
+ }
+ classicMove(p:Point,dx:number,dz:number){
+   const x=p.x+dx,z=p.z+dz
+   // $DC97 probes the two leading corners, inclusive on the negative
+   // side and one pixel short on the positive side ($DD6E/$DD76).
+   const edge=(v:number)=>v>0?7/16:-8/16
+   for(const side of [-1,1]){
+     const a=x+edge(dx||side),b=z+edge(dz||side)
+     if(a<0||b<0||a>=13||b>=13)return false
+     const k=index(a,b)
+     if(this.walls.has(k)||this.occupied.has(k)||(a>=6&&a<7&&b>=12))return false
+   }
+   p.x=x;p.z=z
+   return true
+ }
  steer(x:number,z:number){
-   if(!this.active||(this.frame&3)===2)return
+   this.markTanks()
+   if(!this.active||((this.frame+1)&3)===2)return
    const p=this.player
    const onIce=this.ice.has(Math.floor(p.z)*13+Math.floor(p.x))
    const idle=Math.max(Math.abs(x),Math.abs(z))<.2
@@ -140,7 +187,7 @@ export class Match {
    }
    if(idle)return
    if(onIce&&!this.slide){this.slide=28;this.sound(16)}
-   if(Math.abs(x)>Math.abs(z)){x=Math.sign(x);z=0}
+   if(Math.abs(x)>=Math.abs(z)){x=Math.sign(x);z=0}
    else{z=Math.sign(z);x=0}
    const yaw=Math.atan2(-x,-z)
    const align=(v:number)=>Math.round(v*2)/2
@@ -149,14 +196,20 @@ export class Match {
      if(this.free(a,b)){p.x=a;p.z=b}
    }
    p.yaw=yaw
-   if(this.move(p,x/16,z/16))this.tread^=4
+   this.move(p,x/16,z/16)
+   this.tread^=4
  }
  move(p:Point,dx:number,dz:number){
    if(p===this.player&&!this.active)return false
+   if(this.combat&&!this.freeDrive)return this.classicMove(p,dx,dz)
    const radius=this.freeDrive&&p===this.player?.29:undefined
+   const clear=(other:Point,x:number,z:number)=>{
+     const next=distance({x,z},other)
+     return next>.86||next>distance(p,other)
+   }
    const valid=(x:number,z:number)=>this.free(x,z,radius)&&
-     (p===this.player||!this.active||distance({x,z},this.player)>.86)&&
-     this.bots.every(b=>b===p||distance({x,z},b)>.86)
+     (p===this.player||!this.active||clear(this.player,x,z))&&
+     this.bots.every(b=>b===p||b.birth||clear(b,x,z))
    const {x,z}=p
    if(valid(x+dx,z))p.x+=dx
    if(valid(p.x,z+dz))p.z+=dz
@@ -174,8 +227,16 @@ export class Match {
  explode(p:Point,kind:Blast['kind']){
    this.sparks.push({x:p.x,z:p.z,kind,age:0})
  }
+ destroyBot(b:Bot,scored:boolean){
+   this.sparks.push({x:b.x,z:b.z,age:0,kind:'tank',slot:b.slot,
+     pointsSprite:scored?0xb9+(b.code-128)/8:undefined})
+ }
  ageEffects(){
-   this.sparks=this.sparks.filter(f=>++f.age<(f.kind==='impact'?9:f.kind==='tank'?36:39))
+   this.sparks=this.sparks.filter(f=>{
+     if(f.slot===undefined)return ++f.age<(f.kind==='impact'?9:f.kind==='tank'?36:39)
+     if(f.pointsSprite===0xbd||((this.frame^f.slot)&1))f.age++
+     return f.age<24
+   })
  }
  hit(s:Shot){
    const {x,z}=s
@@ -205,7 +266,7 @@ export class Match {
      if(!s.hostile)this.sound(this.walls.get(index(x,z))===9?13:12)
      return true
    }
-   if(distance(s,base)<.43){this.explode(base,'base');this.sound(7);this.sound(11);this.outcome='BASE DESTRUIDA';return true}
+   if(x>=6&&x<7&&z>=12&&z<13){this.explode(base,'base');this.sound(7);this.sound(11);this.outcome='BASE DESTRUIDA';return true}
    if(s.hostile){
      if(!this.active||!tankHit(s,this.player))return false
      if(this.shield<=0){
@@ -221,18 +282,18 @@ export class Match {
      if(!victim)return false
      if(victim.carrier){this.drop();victim.carrier=false}
      if(--victim.hp>0){this.sound(14);return true}
-     this.explode(victim,'tank')
+     this.destroyBot(victim,true)
      this.sound(10)
      const type=(victim.code-128)/32
      this.kills[type]++
-     this.score+=this.stage.rules.points[type]
+     this.award(this.stage.rules.points[type])
      this.bots.splice(this.bots.indexOf(victim),1)
-     if(!this.bots.length&&!this.reserve)this.outcome='VICTORIA'
    }
    return true
  }
  tick(dt:number,shoot:boolean){
    if(!this.combat||this.outcome)return
+   if(!this.freeDrive&&!this.occupied.size)this.markTanks()
    this.frame++
    this.shield=Math.max(0,Math.round(this.shield*60-1)/60)
    if(this.recovery&&(this.frame&3)!==2){
@@ -249,8 +310,13 @@ export class Match {
      else if(this.fort<=192&&!(this.frame&15))this.protect(this.frame&16?9:4)
    }
    if(this.freeze)this.freeze--
-   if(this.active&&this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
+   if(this.popup&&!--this.popup.ticks)this.popup=undefined
+   const dying=this.sparks.some(s=>s.slot!==undefined)
    this.ageEffects()
+   if(dying&&!this.reserve&&!this.bots.length&&!this.sparks.some(s=>s.slot!==undefined)){
+     this.outcome='VICTORIA'
+     return
+   }
    // $E076 keeps a projectile slot occupied for three phases of three ticks.
    for(const [owner,times] of this.impacts){
      const active=times.filter(t=>t>this.frame)
@@ -264,7 +330,7 @@ export class Match {
    else if(this.reserve&&this.bots.length<4)this.spawnNext()
    const clock=(this.frame>>6)&255
    for(const b of this.bots){
-     if(b.birth){b.birth--;continue}
+     if(b.birth){if((this.frame^b.slot)&1)b.birth--;continue}
      if(this.freeze)continue
      // $DC25 gives fast tanks a turn every frame; others alternate by slot.
      if(b.code===0xa0||((this.frame^b.slot)&1)){
@@ -277,6 +343,7 @@ export class Match {
      }
      if(!(this.random()&31)&&!this.impacts.has(b)&&!this.shots.some(s=>s.owner===b))this.fire(b,true)
    }
+   this.occupied.clear()
    this.shots=this.shots.filter(s=>{
      // $C2F2 moves existing projectiles before $C2FB creates new ones.
      const speed=s.fresh?0:s.speed
@@ -300,5 +367,7 @@ export class Match {
      if(b){cancelled.add(a);cancelled.add(b)}
    }
    if(cancelled.size)this.shots=this.shots.filter(s=>!cancelled.has(s))
+   // $E972 runs after projectile collisions.
+   if(this.active&&this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
  }
 }

@@ -177,6 +177,7 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
 export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void,stage:Stage,retro:boolean,sprite:Sprite){
  const game=new Match(level,stage,combat)
  game.freeDrive=!retro
+ if(combat)game.beginStage()
  const scene=retro?undefined:scene3D(host,level,images,eagle,game,sprite)
  let paused=false
  const keys=new Set<string>()
@@ -210,7 +211,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
        const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw)
        game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
      }
-     if(!retro||(game.frame&3)!==2)moving=p.x!==oldX||p.z!==oldZ
+     if(!retro||((game.frame+1)&3)!==2)moving=p.x!==oldX||p.z!==oldZ
      game.tick(dt,input.tap||input.fire||keys.has('Space'))
      input.tap=false
    }

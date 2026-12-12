@@ -2,6 +2,8 @@
 
 Prototipo nativo en TypeScript, Canvas y Three.js. Requiere Node 22.12+ y un navegador con WebGL 2 para explorar en primera persona.
 
+[Auditoría de fidelidad, pruebas y diferencias pendientes](FIDELIDAD.md)
+
 ## Uso local
 
 ```sh
@@ -17,7 +19,7 @@ Con la extracción ya hecha, `npm run offline` genera `dist/BattleCity.html` par
 
 Pulsa una tecla o toca la pantalla para saltar la entrada. Selecciona **1 PLAYER** para jugar en el tablero de 208 × 208 píxeles o **1 PLAYER 3D** para la vista en primera persona. Elige la fase con las flechas y pulsa **START** o Enter. **CONSTRUCTION** abre el editor. Defiende el águila al sur del mapa y elimina los 20 enemigos. Empiezas con tres vidas. Los disparos de ambos bandos pueden destruir la base. El agua deja pasar los proyectiles. El acero requiere la mejora máxima.
 
-Los enemigos que parpadean sueltan un objeto al recibir el primer impacto. El casco protege, el reloj congela, la pala refuerza la base, la estrella mejora tu tanque, la granada elimina a los rivales activos y el tanque da una vida. Al pasar de nivel conservas vidas, puntos y mejoras.
+Los enemigos que parpadean sueltan un objeto al recibir el primer impacto. El casco protege, el reloj congela, la pala refuerza la base, la estrella mejora tu tanque, la granada elimina a los rivales activos y el tanque da una vida. Al alcanzar 20.000 puntos ganas una vida extra una vez por partida. Al pasar de nivel conservas vidas, puntos y mejoras. Tras la fase 35 vuelven los mapas desde el primero con las oleadas y el ritmo de la fase 35. Después de la fase 70 se reinicia el ciclo.
 
 Cada partida reserva espacio para la base, sus defensas y los puntos de aparición. Los cambios se aplican sobre una copia del nivel. Desde el editor, **Explorar 3D** permite recorrer el terreno sin combate.
 
@@ -90,6 +92,6 @@ Cada uno de los cuatro modelos se genera a partir del patrón frontal de 16 × 1
 
 ## Límites de la comparación
 
-El motor usa pasos de 1/60 s. La comparación cubre rutinas aisladas. Aún falta contrastar partidas completas imagen a imagen. La NES calcula valores pseudoaleatorios a partir de la RAM. El port usa números aleatorios del navegador, por lo que las trayectorias pueden diferir. El bloqueo de salidas, el contacto entre tanques, la aparición inicial y algunas animaciones siguen siendo aproximaciones.
+El motor usa pasos de 1/60 s. La comparación cubre rutinas aisladas. Aún falta contrastar partidas completas imagen a imagen. La NES calcula valores pseudoaleatorios a partir de la RAM. El port usa números aleatorios del navegador, por lo que las trayectorias pueden diferir. La aparición inicial, los encuentros con varios tanques, los impactos simultáneos y algunas animaciones siguen pendientes de comparación en partidas completas.
 
 El lector musical se ejecuta durante la extracción. Web Audio sintetiza pulso, triángulo y ruido a partir de las secuencias. La mezcla de canales, los filtros, el timbre y la sincronización con los eventos siguen siendo aproximados. Se han extraído las 28 pistas, pero hay escenas del original aún sin incorporar. Los gráficos usan una conversión aproximada de color. El menú de pausa, parte de los indicadores y la vista en primera persona son propios. Queda pendiente el multijugador.

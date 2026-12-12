@@ -29,6 +29,8 @@ test('el último enemigo da la victoria',()=>{
  const m=new Match(empty(),stage)
  m.reserve=0; m.bots[0].birth=0
  for(const b of [...m.bots])m.hit({...b,hostile:false})
+ assert.equal(m.outcome,'')
+ for(let i=0;i<48;i++)m.tick(1/60,false)
  assert.equal(m.outcome,'VICTORIA')
 })
 test('escudo, pérdida de vidas y derrota',()=>{
@@ -65,7 +67,7 @@ test('ritmo, orden y límite de apariciones',()=>{
  tick()
  assert.equal(game.bots.length,2)
  for(let i=0;i<700;i++)tick()
- assert.equal(game.bots.length,3)
+ assert.equal(game.bots.length,4)
  game.bots[0].z=4
  tick()
  assert.deepEqual(game.bots.map(b=>b.x),[6.5,12.5,.5,6.5])
@@ -81,6 +83,8 @@ test('un blindado portador entrega un solo objeto y puntúa al cuarto impacto',(
  assert.equal(g.pickup,undefined)
  assert.equal(g.score,0)
  hit();assert.equal(g.score,400)
+ assert.equal(g.sparks.at(-1).pointsSprite,0xc5)
+ for(let i=0;i<48;i++)g.tick(1/60,false)
  assert.equal(g.outcome,'VICTORIA')
 })
 test('seis objetos y caducidad de la protección',()=>{
@@ -131,6 +135,8 @@ test('hielo, parada y reloj de la fortificación',()=>{
  const g=new Match(level,stage)
  g.player.z=11.5
  g.steer(0,-1);g.tick(1/60,false)
+ g.steer(0,0);g.tick(1/60,false)
+ assert.equal(g.player.z,11.4375)
  g.steer(0,0)
  assert.equal(g.player.z,11.375)
  g.frame=63
@@ -163,4 +169,45 @@ test('el impacto ocupa su ranura durante nueve fotogramas',()=>{
  assert.equal(m.shots.length,0)
  m.tick(1/60,true)
  assert.equal(m.shots.length,1)
+})
+test('la fase 36 conserva la dificultad de la 35 y la 70 cierra el ciclo',async()=>{
+ const {campaign}=await import('./campaign.ts')
+ assert.deepEqual(campaign(35),{map:34,difficulty:35,next:36})
+ assert.deepEqual(campaign(36),{map:0,difficulty:35,next:37})
+ assert.deepEqual(campaign(70),{map:34,difficulty:35,next:1})
+})
+test('un objeto cruza el umbral de vida y muestra 500 durante el recuento',()=>{
+ const g=new Match(empty(),stage)
+ g.score=19800
+ g.pickup={...g.player,kind:3}
+ g.tick(1/60,false)
+ assert.equal(g.lives,4)
+ assert.equal(g.score,20300)
+ assert.equal(g.popup.ticks,50)
+ g.award(20000)
+ assert.equal(g.lives,4)
+ for(let i=0;i<50;i++)g.tick(1/60,false)
+ assert.equal(g.popup,undefined)
+})
+test('la estrella de entrada bloquea el control hasta el escudo',()=>{
+ const g=new Match(empty(),stage)
+ g.beginStage()
+ for(let i=0;i<36;i++){
+   assert.ok(g.star)
+   g.steer(1,0);g.tick(1/60,true)
+   assert.equal(g.player.x,4.5)
+   assert.equal(g.shots.length,0)
+ }
+ g.tick(1/60,false)
+ assert.ok(g.active&&g.shield>0)
+})
+test('el último rápido retiene su hueco durante 24 imágenes',()=>{
+ const g=new Match(empty(),{...stage,wave:[160]})
+ const b=g.bots[0]
+ b.birth=0
+ g.hit({...b,hostile:false})
+ for(let i=0;i<23;i++)g.tick(1/60,false)
+ assert.equal(g.outcome,'')
+ g.tick(1/60,false)
+ assert.equal(g.outcome,'VICTORIA')
 })

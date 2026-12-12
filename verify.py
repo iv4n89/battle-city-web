@@ -169,3 +169,69 @@ for phase in range(64):
     recovery.append(trace)
 subprocess.run(['node','--experimental-strip-types','verify-motion.mjs'],
                input=json.dumps([hits,paths,recovery]),text=True,check=True)
+
+# Campaign across both laps. Stop $F000 before it writes the map to the PPU.
+campaign_cases=[]
+ram[0x46]=0
+for stage in range(1,71):
+    ram[0x85]=cpu.a=stage
+    run(0xf000,0xf010)
+    map_index=cpu.a-1
+    run(0xc391,0xc3b4)
+    difficulty=(190-ram[0x84])//4
+    run(0xe42b,0xe450)
+    ram[0x8f]=0
+    wave=[]
+    for _ in range(20):
+        cpu.x=2
+        ram[0xaa]=0
+        run(0xe3b8,0xe408)
+        wave.append(ram[0xaa]&0xf0)
+    run(0xc259,0xc273)
+    campaign_cases.append([map_index,difficulty,ram[0x85],wave])
+
+ram[0x68],ram[0x51],ram[0x66]=128,3,0
+ram[0x15:0x1c]=[0]*7
+awards=[]
+for score in [19500,19900,20000,20500,40000,99900,100000]:
+    ram[0x15:0x1c]=[int(c) for c in f'{score:07d}']
+    run(0xd138,0xd169)
+    awards.append([score,ram[0x51]])
+
+deaths=[]
+for code in range(128,256,32):
+    for slot in range(2,6):
+        ram[0xa0+slot],ram[0xa8+slot]=0x73,code
+        trace=[]
+        for frame in range(1,49):
+            ram[0x0b],ram[0x5a],cpu.x=frame,slot,slot
+            run(0xdc05,0xdc38)
+            state=ram[0xa0+slot]
+            if state>>4==1:
+                run(0xdf01,0xdf14)
+                trace.append(ram[0x53])
+            else:
+                trace.append(bool(state))
+        deaths.append([code,slot,trace])
+subprocess.run(['node','--experimental-strip-types','verify-campaign.mjs'],
+               input=json.dumps([campaign_cases,awards,deaths]),text=True,check=True)
+
+# Compare two active slots on an empty field, including off-grid contacts.
+contacts=[]
+ram[:0x800]=[0]*0x800
+for direction in range(4):
+    for offset in range(8):
+        for along in [8,12,15,16,17,20,23,24]:
+            for across in [-16,-9,-8,-1,0,7,8,15,16]:
+                ram[0x400:0x800]=[0]*1024
+                ram[0xa0],ram[0xa2]=0xa0+direction,0xa0
+                x,z=120+offset*(direction%2),120+offset*(1-direction%2)
+                dx,dz=[0,-1,0,1][direction],[ -1,0,1,0][direction]
+                bx,bz=x+dx*along+dz*across,z+dz*along+dx*across
+                ram[0x90],ram[0x98],ram[0x92],ram[0x9a]=x,z,bx,bz
+                run(0xe181,0xe1f2)
+                cpu.x=ram[0x5a]=0
+                run(0xdc97,0xdd2f)
+                contacts.append([x,z,bx,bz,dx,dz,ram[0x90],ram[0x98]])
+subprocess.run(['node','--experimental-strip-types','verify-contact.mjs'],
+               input=json.dumps(contacts),text=True,check=True)

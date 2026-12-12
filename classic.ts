@@ -5,7 +5,7 @@ export type Sprite=(code:number,palette:number)=>HTMLCanvasElement
 // $DFB6 selects a palette, $DA73 indexes direction and the two tread phases.
 export function enemyFrame(game:Match,b:Bot,relative=0){
  const f=game.frame
- if(b.birth)return [0xa1+4*Math.floor(Math.abs(7-Math.floor((56-b.birth)/2)%14)/2),3]
+ if(b.birth)return [0xa1+4*Math.floor(Math.abs(7-(28-b.birth)%14)/2),3]
  const palette=b.carrier?2+((f>>3)&1):game.stage.rules.colors[(b.hp-1)+4*(f&1)]
  const direction=Math.round((b.yaw-relative)*2/Math.PI)&3
  return [b.code+direction*8+b.tread,palette]
@@ -39,7 +39,8 @@ export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],ima
    if(v===id)c.drawImage(images[id],i%13*16,Math.floor(i/13)*16)
  })
  layer(12)
- for(const [k,id] of game.walls)c.drawImage(images[id===4?14+(game.damage.get(k)??15):id],0,0,8,8,k%26*8,Math.floor(k/26)*8,8,8)
+ const water=f<32?10:(f&32)?30:31
+ for(const [k,id] of game.walls)c.drawImage(images[id===4?14+(game.damage.get(k)??15):id===10?water:id],0,0,8,8,k%26*8,Math.floor(k/26)*8,8,8)
  c.drawImage(eagle,96,192)
  function draw(x:number,z:number,code:number,pal:number){
    c.drawImage(sprite(code,pal),Math.round(x*16)-8,Math.round(z*16)-8)
@@ -51,8 +52,10 @@ export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],ima
  if(game.star)draw(p.x,p.z,game.star,3)
  if(game.active)draw(p.x,p.z,game.power*32+(Math.round(p.yaw*2/Math.PI)&3)*8+game.tread,0)
  if(game.active&&game.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
- c.fillStyle='#fff'
- for(const s of game.shots)c.fillRect(Math.round(s.x*16)-1,Math.round(s.z*16)-1,3,3)
+ for(const s of game.shots){
+   const dir=Math.round(Math.atan2(-s.dx,-s.dz)*2/Math.PI)&3
+   c.drawImage(sprite(0xb1+2*dir,2),0,0,8,16,Math.round(s.x*16)-5,Math.round(s.z*16)-8,8,16)
+ }
  layer(11)
  for(const s of game.sparks){
    const code=blastFrame(s)
@@ -61,5 +64,6 @@ export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],ima
      for(let j=0;j<4;j++)draw(s.x+j%2-.5,s.z+(j>>1)-.5,code+4*j,3)
    }else draw(s.x,s.z,code,3)
  }
+ if(game.popup)draw(game.popup.x,game.popup.z,0x3b,2)
  if(game.pickup&&(f&8))draw(game.pickup.x,game.pickup.z,0x81+game.pickup.kind*4,2)
 }
