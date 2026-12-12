@@ -35,7 +35,19 @@ test('escudo, pérdida de vidas y derrota',()=>{
  const m=new Match(empty(),stage)
  const hit=()=>m.hit({...m.player,hostile:true})
  hit();assert.equal(m.lives,3)
- for(let i=0;i<3;i++){m.shield=0;hit()}
+ for(let i=0;i<3;i++){
+   m.shield=0;hit()
+   if(i===2)break
+   assert.equal(m.active,false)
+   assert.equal(hit(),false)
+   m.freeze=200
+   while(m.recovery){
+     m.steer(1,0)
+     m.tick(1/60,false)
+     assert.equal(m.player.x,4.5)
+   }
+   assert.ok(m.shield>2&&m.shield<=3.2)
+ }
  assert.equal(m.outcome,'FIN DE PARTIDA')
  assert.equal(new Match(empty(),stage).lives,3)
 })
@@ -139,4 +151,16 @@ test('las explosiones terminan incluso con la partida detenida',async()=>{
  assert.deepEqual(frames[1].filter((_,i)=>i%6===0),[0xf1,0xf5,0xf9,0xd1,0xe1,0xf9])
  assert.ok(frames[2].some(large))
  assert.deepEqual(m.sparks,[])
+})
+test('el impacto ocupa su ranura durante nueve fotogramas',()=>{
+ const m=new Match(empty(),stage)
+ m.freeze=100
+ m.player.z=.5
+ m.tick(1/60,true)
+ assert.equal(m.shots.length,1)
+ m.tick(1/60,true)
+ for(let i=0;i<8;i++)m.tick(1/60,true)
+ assert.equal(m.shots.length,0)
+ m.tick(1/60,true)
+ assert.equal(m.shots.length,1)
 })

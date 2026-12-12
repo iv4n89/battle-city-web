@@ -83,8 +83,10 @@ function goto(next:Screen){
    animation=requestAnimationFrame(animateTally)
    sound.clear()
  }
+ if(next!=='play'&&next!=='opening'&&document.pointerLockElement===canvas)document.exitPointerLock()
  screen=next;focus=0;message='';painting=false
  fingers.clear()
+ if(next==='play'||next==='opening')captureMouse()
  world?.pause(next!=='play')
  draw()
 }
@@ -264,10 +266,38 @@ function editor(){
  }
 }
 const touch=navigator.maxTouchPoints>0
+let mouseMode=matchMedia('(pointer:fine)').matches
+let requesting=false
+function captureMouse(){
+ if(!mouseMode||!world||world.retro||requesting||document.pointerLockElement||
+    !canvas.requestPointerLock||!navigator.userActivation?.isActive)return
+ requesting=true
+ try{
+   canvas.requestPointerLock()?.catch(()=>{requesting=false})
+ }catch{requesting=false}
+}
+document.addEventListener('pointerlockerror',()=>{requesting=false})
+document.addEventListener('pointerlockchange',()=>{
+ requesting=false
+ if(document.pointerLockElement===canvas){
+   if(screen!=='play'&&screen!=='opening')document.exitPointerLock()
+ }else if(screen==='play'&&world&&!world.retro)goto('pause')
+})
+document.addEventListener('mousemove',e=>{
+ if(screen==='play'&&world&&!world.retro&&world.game.active)
+   world.game.player.yaw-=e.movementX*.003
+})
 const fingers=new Map<number,{kind:'move'|'aim'|'fire',last:number}>()
 function control(e:PointerEvent,x:number,y:number){
  if(!world)return
  const {game,input}=world
+ if(e.pointerType==='mouse'&&!world.retro){
+   if(e.type==='pointerdown'&&e.button===0){
+     captureMouse()
+     if(game.active)input.tap=input.fire=true
+   }
+   return
+ }
  if(e.type==='pointerdown'){
    canvas.setPointerCapture(e.pointerId)
    const kind=e.pointerType==='mouse'?'aim':x<105&&y>h-110?'move':
@@ -280,7 +310,7 @@ function control(e:PointerEvent,x:number,y:number){
  if(finger.kind==='move'){
    const dx=x-56,dz=y-h+58,scale=Math.max(29,Math.hypot(dx,dz))
    input.x=dx/scale;input.z=dz/scale
- }else if(finger.kind==='aim'&&!world.retro){
+ }else if(finger.kind==='aim'&&!world.retro&&game.active){
    game.player.yaw-=(e.clientX-finger.last)*3.6/innerWidth
    finger.last=e.clientX
  }
@@ -314,7 +344,7 @@ function hud(){
    }
    text('1P',side,y+110,dark)
    c.drawImage(sprite(0,0),side,y+120,10,10)
-   text(String(game.lives-1),side+12,y+122,dark)
+   text(String(Math.max(0,game.lives-1)),side+12,y+122,dark)
    rect(side,y+143,1,16,dark);rect(side+1,y+143,14,9,'#b52f10')
    text(number(),side,y+162,dark)
    text(String(game.score),side+21,y+185,dark,8,'right')
@@ -334,6 +364,10 @@ function hud(){
      rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
    }
    rect(cx,cy,2,2,gold)
+   if(game.recovery){
+     rect(0,0,w,h,'#0009')
+     if(game.star)c.drawImage(sprite(game.star,3),cx-16,cy-16,32,32)
+   }
    if(game.shield>0){
      rect(cx-84,h-79,168,18,'#100e21bd')
      text(game.lives===3?'DEFIENDE LA BASE':'ESCUDO ACTIVO',cx,h-74,'#63ffde',8,'center')
@@ -412,7 +446,7 @@ function draw(){
    menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>leave('editor')],
      [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],
      [sound.muted?'SONIDO  OFF':'SONIDO  ON',()=>{sound.toggle();draw()}],['MENÚ PRINCIPAL',()=>leave('title')]])
-   text(world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD  MOVER     < >  GIRAR',w/2,y+133,muted,8,'center')
+   text(world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD MOVER · RATÓN GIRAR',w/2,y+133,muted,8,'center')
    text(world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
  }
  if(message && performance.now()<until){
@@ -423,7 +457,8 @@ function draw(){
 }
 function pointer(e:PointerEvent){
  const x=e.clientX*w/innerWidth,y=e.clientY*h/innerHeight
- const hit=targets.findLast(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
+ if(e.type==='pointerdown')mouseMode=e.pointerType==='mouse'
+ const hit=document.pointerLockElement===canvas?undefined:targets.findLast(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
  canvas.style.cursor=hit?'pointer':screen==='play'?'grab':'default'
  if(!levels.length)return
  if(screen==='play'&&(!hit||fingers.has(e.pointerId))){control(e,x,y);return}

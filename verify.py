@@ -132,3 +132,40 @@ for name,lines in [('title',[(26,46,0xd299),(60,86,0xd2a0)]),
             raise RuntimeError(hex(cpu.pc))
     assert cpu.memory[0x400:0x7c0]==data['presentation'][name]
 print("Portada y Game Over verificados contra $D8D2")
+
+# Compare against the native simulation without running a console in the browser.
+cpu = MPU()
+ram = cpu.memory
+ram[0xc000:] = Path(sys.argv[1]).read_bytes()[16:16400]
+ram[0xe3ad]=0x60  # Skip the tile clear after the spawn state and coordinates are written.
+hits, paths, recovery = [], [], []
+for dx in range(-11,12):
+    for dz in range(-11,12):
+        ram[0x90] = ram[0x98] = 100
+        ram[0xbf],ram[0xc9],ram[0xd3],ram[0xa0] = 100+dx,100+dz,0x40,0xa0
+        run(0xe70c,0xe77e)
+        hits.append([dx,dz,ram[0xa0]==0x73])
+for kind in range(0,256,32):
+    for direction in range(4):
+        cpu.x=0
+        ram[0x90]=ram[0x98]=120
+        ram[0xcc],ram[0xa0],ram[0xa8]=0,0xa0+direction,kind
+        run(0xe08c,0xe0d2 if kind in (32,64,192) else 0xe0d7)
+        for t in range(13):
+            paths.append([kind,direction,t,ram[0xb8],ram[0xc2]])
+            run(0xe051,0xe062)
+for phase in range(64):
+    ram[0xa0],ram[0x51],ram[0x89]=0x73,3,0
+    trace=[]
+    for frame in range(phase+1,phase+270):
+        cpu.x=ram[0x5a]=0
+        ram[0xb]=frame&255
+        if not 128<=ram[0xa0]<224:
+            run(0xdc05,0xdc38)
+        if ram[0x89]:
+            run(0xe282,0xe28e)
+        state=ram[0xa0]
+        trace.append([state>=224,128<=state<224,ram[0x89]>0])
+    recovery.append(trace)
+subprocess.run(['node','--experimental-strip-types','verify-motion.mjs'],
+               input=json.dumps([hits,paths,recovery]),text=True,check=True)

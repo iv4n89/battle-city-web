@@ -62,3 +62,22 @@ test('extrae los rótulos y los gráficos de fin de partida',{skip:!process.env.
  for(const id of [0x79,0x7d,0xd1,0xd5,0xd9,0xdd,0xe1,0xe5,0xe9,0xed,0xf1,0xf5,0xf9])
    assert.equal(sprites[id].length,256)
 })
+test('cada modelo conserva la silueta CHR en sus dos fases de oruga',{skip:!process.env.ROM},async()=>{
+ const {tankGeometry}=await import('./tanks.ts')
+ const {sprites}=extract(readFileSync(process.env.ROM))
+ for(const code of [128,160,192,224])for(const phase of [0,4]){
+   const pixels=sprites[code+phase]
+   const rgba=new Uint8ClampedArray(pixels.flatMap(v=>[v*80,v*80,v*80,v?255:0]))
+   const geometry=tankGeometry(code,rgba,phase)
+   const pos=geometry.attributes.position
+   const footprint=new Set()
+   assert.ok(geometry.attributes.color.array.every(Number.isFinite))
+   for(let i=0;i<pos.count;i+=6){
+     const x=Math.floor(8+8*(pos.getX(i)+pos.getX(i+2)))
+     const z=Math.floor(8+8*(pos.getZ(i)+pos.getZ(i+2)))
+     if(pos.getY(i)===pos.getY(i+2))footprint.add(x+16*z)
+   }
+   assert.deepEqual(footprint,new Set(pixels.flatMap((v,i)=>v?[i]:[])))
+   geometry.dispose()
+ }
+})

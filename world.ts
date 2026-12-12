@@ -1,3 +1,4 @@
+import {tankGeometry} from './tanks'
 import {blastFrame,large} from './effects'
 import * as T from 'three'
 import {Match,type Stage} from './match'
@@ -96,6 +97,24 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
    m.position.set(x,.5,z)
    m.material.map=map
  }
+ const hulls=new Map<number,T.BufferGeometry>()
+ const paint=new T.MeshBasicMaterial({vertexColors:true})
+ const tanks:T.Mesh[]=[]
+ function tank(i:number,code:number,tread:number,palette:number,x:number,z:number,yaw:number){
+   const key=(code+tread)*4+palette
+   let shape=hulls.get(key)
+   if(!shape){
+     const pixels=sprite(code+tread,palette).getContext('2d')!.getImageData(0,0,16,16)
+     shape=tankGeometry(code,pixels.data,tread)
+     hulls.set(key,shape)
+   }
+   let mesh=tanks[i]
+   if(!mesh){mesh=new T.Mesh(shape,paint);tanks[i]=mesh;scene.add(mesh)}
+   mesh.geometry=shape
+   mesh.position.set(x,0,z)
+   mesh.rotation.y=yaw
+   mesh.visible=true
+ }
  const effects:T.Mesh[]=[]
  function updateScene(){
    const p=game.player
@@ -104,9 +123,11 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
    if(!combat)return
    syncWalls()
    for(const model of models)model.visible=false
+   for(const mesh of tanks)if(mesh)mesh.visible=false
    game.bots.forEach((bot,i)=>{
      const [code,pal]=enemyFrame(game,bot,p.yaw)
-     show(i,bot.x,bot.z,code,pal)
+     if(bot.birth)show(i,bot.x,bot.z,code,pal)
+     else tank(i,bot.code,bot.tread,pal,bot.x,bot.z,bot.yaw)
    })
    const item=game.pickup
    if(item)show(4,item.x,item.z,0x81+item.kind*4,2)
@@ -147,7 +168,7 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
    stop(){
      window.removeEventListener('resize',resize)
      for(const m of models)m.material.dispose()
-     for(const resource of [cube,...textures,...materials,...sheets.values(),floor,edge,emblem,badge,face,glow,hot,renderer])resource.dispose()
+     for(const resource of [paint,...hulls.values(),cube,...textures,...materials,...sheets.values(),floor,edge,emblem,badge,face,glow,hot,renderer])resource.dispose()
      renderer.forceContextLoss()
      renderer.domElement.remove()
    }
@@ -184,7 +205,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
        x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')
        game.steer(x,z)
      }else{
-       p.yaw+=axis('ArrowLeft','ArrowRight')*dt*2
+       if(game.active)p.yaw+=axis('ArrowLeft','ArrowRight')*dt*2
        const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
        const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw)
        game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)

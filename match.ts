@@ -4,21 +4,28 @@ export type Point={x:number,z:number}
 export type Rules={directions:number[],columns:number[],points:number[],carriers:number[],drops:number[],colors:number[],palettes:number[]}
 export type Stage={rules:Rules,wave:number[],number:number}
 export type Bot=Point & {yaw:number,state:number,slot:number,tread:number,code:number,hp:number,carrier:boolean,birth:number}
-type Shot=Point & {dx:number,dz:number,hostile:boolean,speed:number,owner:Point}
+type Shot=Point & {dx:number,dz:number,hostile:boolean,speed:number,owner:Point,fresh?:boolean}
 export const index=(x:number,z:number)=>Math.floor(z*2)*26+Math.floor(x*2)
 const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z)
+// $E72C and $E7AA compare the absolute offsets independently in NES pixels.
+export const tankHit=(a:Point,b:Point)=>Math.abs(a.x-b.x)<10/16&&Math.abs(a.z-b.z)<10/16
 export const base={x:6.5,z:12.5}
 export class Match {
  damage=new Map<number,number>()
  walls=new Map<number,number>()
  bots:Bot[]=[]
  shots:Shot[]=[]
+ impacts=new Map<Point,number[]>()
  sparks:Blast[]=[]
  player={x:4.5,z:12.5,yaw:0}
  lives=3
  reserve=0
  shield=192/60
- reload=0
+ // $DDEA: six 3-step explosion phases and six final steps, then
+ // $DE55 / $DE64: two 14-step cycles of the appearance star.
+ recovery=0
+ get active(){return this.lives>0&&!this.recovery}
+ get star(){return this.recovery>0&&this.recovery<=28?0xa1+4*Math.floor(Math.abs(7-(28-this.recovery)%14)/2):0}
  cooldown=0
  outcome=''
  spawn=0
@@ -122,7 +129,7 @@ export class Match {
    return !this.combat||distance({x,z},base)>.62
  }
  steer(x:number,z:number){
-   if((this.frame&3)===2)return
+   if(!this.active||(this.frame&3)===2)return
    const p=this.player
    const onIce=this.ice.has(Math.floor(p.z)*13+Math.floor(p.x))
    const idle=Math.max(Math.abs(x),Math.abs(z))<.2
@@ -145,9 +152,10 @@ export class Match {
    if(this.move(p,x/16,z/16))this.tread^=4
  }
  move(p:Point,dx:number,dz:number){
+   if(p===this.player&&!this.active)return false
    const radius=this.freeDrive&&p===this.player?.29:undefined
    const valid=(x:number,z:number)=>this.free(x,z,radius)&&
-     (p===this.player||distance({x,z},this.player)>.86)&&
+     (p===this.player||!this.active||distance({x,z},this.player)>.86)&&
      this.bots.every(b=>b===p||distance({x,z},b)>.86)
    const {x,z}=p
    if(valid(x+dx,z))p.x+=dx
@@ -157,7 +165,11 @@ export class Match {
  fire(p:Point & {yaw:number},hostile:boolean){
    const speed=(hostile?(p as Bot).code===192:this.power>0)?15:7.5
    if(!hostile)this.sound(15)
-   this.shots.push({x:p.x,z:p.z,dx:-Math.sin(p.yaw),dz:-Math.cos(p.yaw),hostile,speed,owner:p})
+   const dx=-Math.sin(p.yaw),dz=-Math.cos(p.yaw)
+   // $E08C places the projectile eight pixels forward. Free camera angles
+   // need continuous checks from the center to avoid skipping corners.
+   const offset=this.freeDrive&&!hostile?0:.5
+   this.shots.push({x:p.x+dx*offset,z:p.z+dz*offset,dx,dz,hostile,speed,owner:p,fresh:!!offset})
  }
  explode(p:Point,kind:Blast['kind']){
    this.sparks.push({x:p.x,z:p.z,kind,age:0})
@@ -195,17 +207,17 @@ export class Match {
    }
    if(distance(s,base)<.43){this.explode(base,'base');this.sound(7);this.sound(11);this.outcome='BASE DESTRUIDA';return true}
    if(s.hostile){
-     if(distance(s,this.player)>.29)return false
+     if(!this.active||!tankHit(s,this.player))return false
      if(this.shield<=0){
        this.explode(this.player,'tank')
        this.sound(7);this.sound(8)
        this.slide=0
        if(--this.lives===0)this.outcome='FIN DE PARTIDA'
-       Object.assign(this.player,{x:4.5,z:12.5,yaw:0})
-       this.power=0;this.shield=(192-(this.frame&63))/60
+       else this.recovery=52
+       this.power=0;this.shield=0
      }
    }else{
-     const victim=this.bots.find(b=>!b.birth&&distance(s,b)<.45)
+     const victim=this.bots.find(b=>!b.birth&&tankHit(s,b))
      if(!victim)return false
      if(victim.carrier){this.drop();victim.carrier=false}
      if(--victim.hp>0){this.sound(14);return true}
@@ -222,17 +234,31 @@ export class Match {
  tick(dt:number,shoot:boolean){
    if(!this.combat||this.outcome)return
    this.frame++
-   this.shield=Math.max(0,Math.round(this.shield*60-1)/60);this.reload-=dt
+   this.shield=Math.max(0,Math.round(this.shield*60-1)/60)
+   if(this.recovery&&(this.frame&3)!==2){
+     this.recovery--
+     if(this.recovery===28){
+       Object.assign(this.player,{x:4.5,z:12.5,yaw:0})
+       this.tread=0
+     }
+     if(!this.recovery)this.shield=(192-((this.frame&63)||64))/60
+   }
    if(this.fort){
      this.fort--
      if(!this.fort)this.protect(4)
      else if(this.fort<=192&&!(this.frame&15))this.protect(this.frame&16?9:4)
    }
    if(this.freeze)this.freeze--
-   if(this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
+   if(this.active&&this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
    this.ageEffects()
-   if(shoot&&this.reload<=0&&this.shots.filter(s=>!s.hostile).length<(this.power>=2?2:1)){
-     this.fire(this.player,false);this.reload=.12
+   // $E076 keeps a projectile slot occupied for three phases of three ticks.
+   for(const [owner,times] of this.impacts){
+     const active=times.filter(t=>t>this.frame)
+     if(active.length)this.impacts.set(owner,active)
+     else this.impacts.delete(owner)
+   }
+   if(shoot&&this.active&&(this.impacts.get(this.player)?.length??0)+this.shots.filter(s=>!s.hostile).length<(this.power>=2?2:1)){
+     this.fire(this.player,false)
    }
    if(this.cooldown>0)this.cooldown--
    else if(this.reserve&&this.bots.length<4)this.spawnNext()
@@ -249,15 +275,18 @@ export class Match {
          })
        b.yaw=(b.state&3)*Math.PI/2
      }
-     if(!(this.random()&31)&&!this.shots.some(s=>s.owner===b))this.fire(b,true)
+     if(!(this.random()&31)&&!this.impacts.has(b)&&!this.shots.some(s=>s.owner===b))this.fire(b,true)
    }
    this.shots=this.shots.filter(s=>{
-     const speed=s.speed
-     const steps=Math.ceil(speed*dt/.08)
+     // $C2F2 moves existing projectiles before $C2FB creates new ones.
+     const speed=s.fresh?0:s.speed
+     s.fresh=false
+     const steps=Math.max(1,Math.ceil(speed*dt/.08))
      for(let i=0;i<steps&&!this.outcome;i++){
        s.x+=s.dx*speed*dt/steps;s.z+=s.dz*speed*dt/steps
        const before=this.sparks.length
        if(this.hit(s)){
+         if(s.owner)this.impacts.set(s.owner,[...this.impacts.get(s.owner)??[],this.frame+9])
          if(this.sparks.length===before)this.explode(s,'impact')
          return false
        }

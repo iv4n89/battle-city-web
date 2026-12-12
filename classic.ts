@@ -48,8 +48,9 @@ export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],ima
    const [code,pal]=enemyFrame(game,bot)
    draw(bot.x,bot.z,code,pal)
  }
- if(game.lives>0)draw(p.x,p.z,game.power*32+(Math.round(p.yaw*2/Math.PI)&3)*8+game.tread,0)
- if(game.lives>0&&game.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
+ if(game.star)draw(p.x,p.z,game.star,3)
+ if(game.active)draw(p.x,p.z,game.power*32+(Math.round(p.yaw*2/Math.PI)&3)*8+game.tread,0)
+ if(game.active&&game.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
  c.fillStyle='#fff'
  for(const s of game.shots)c.fillRect(Math.round(s.x*16)-1,Math.round(s.z*16)-1,3,3)
  layer(11)

@@ -30,7 +30,7 @@ La portada, el editor y la pausa se dibujan en el juego. Pulsa **F** o elige **P
 - **Móvil** — Usa el disco izquierdo para moverte, desliza en la zona libre para girar y pulsa o mantén el botón amarillo para disparar. Para jugar en el teléfono se recomienda abrir el juego servido por HTTPS en horizontal.
 - **Disparo** — Clic izquierdo o barra espaciadora. Puedes mantenerlos pulsados.
 - **Clásico 2D** — Flechas o WASD para moverte en cuatro direcciones. En móvil usa el disco y el botón de disparo.
-- **Primera persona** — WASD para moverte. Arrastra el ratón o pulsa las flechas horizontales para girar. Pulsa P o el icono de pausa para abrir el menú sin salir de pantalla completa. Esc también puede salir de pantalla completa según el navegador.
+- **Primera persona** — WASD para moverte. Mueve el ratón para girar en horizontal sin mantener pulsado ningún botón. El juego intenta capturar el cursor al empezar o al hacer clic izquierdo. Si el navegador bloquea la captura, puedes girar dentro de la ventana o usar las flechas horizontales. Pulsa P o el icono de pausa para abrir el menú sin salir de pantalla completa. Esc también puede salir de pantalla completa según el navegador.
 - **Editor** — Pinta con el botón izquierdo y borra con el derecho. Con teclado, mueve el cursor con las flechas, selecciona con Q/E, pinta con Espacio y borra con Supr. Usa Av Pág/Re Pág para cambiar de mapa, Mayús+R para restaurar, Enter para explorar y Esc para volver a la portada. Las ediciones se conservan hasta recargar la página.
 
 La fuente Press Start 2P se incluye localmente bajo la licencia SIL OFL 1.1.
@@ -78,8 +78,18 @@ El extractor lee las letras del cartucho y reproduce la ampliación en cuartos d
 
 La entrada se desplaza durante 240 fotogramas. Una cortina gris separa el menú, la selección de fase y el tablero. Las explosiones usan gráficos de 16 × 16 y 32 × 32 de la ROM. Al perder, el aviso sube sobre el tablero y da paso al recuento. Puedes reintentar durante el recuento o esperar al rótulo final y al regreso automático a la portada.
 
+## Movimiento, impactos y reaparición
+
+El verificador compara el motor con el programa de NES en 529 posiciones alrededor del jugador ($E70C). El impacto requiere menos de diez píxeles de separación en cada eje. También comprueba 416 posiciones de proyectiles en espacio libre, con las cuatro direcciones y ocho variantes ($E08C y $E051). El modo clásico crea el proyectil a ocho píxeles del centro y lo mueve a partir de la imagen siguiente. En primera persona se comprueba el trayecto desde el centro para evitar saltarse esquinas al apuntar en diagonal.
+
+Para la reaparición se comparan 269 imágenes por cada una de las 64 fases posibles del reloj, desde el impacto hasta que vence la protección. Se comprueba cuándo aparece la estrella, cuándo se recupera el control y cuándo termina el escudo. Se omite la escritura de los bloques del punto de aparición en $E3AD.
+
+## Enemigos en primera persona
+
+Cada uno de los cuatro modelos se genera a partir del patrón frontal de 16 × 16 y sus dos fases de oruga. Cada píxel opaco determina una columna. Se conservan el contorno cenital, los colores superiores, el giro del enemigo y los cambios de paleta. La altura, el relieve y los detalles laterales son adaptaciones para la cámara 3D. Las mallas se reutilizan por tipo, paleta y fase.
+
 ## Límites de la comparación
 
-El motor usa pasos de 1/60 s. La comparación cubre rutinas aisladas. Aún falta contrastar partidas completas imagen a imagen. La NES calcula valores pseudoaleatorios a partir de la RAM. El port usa números aleatorios del navegador, por lo que las trayectorias pueden diferir. El bloqueo de salidas, el contacto entre tanques, la reaparición y algunas animaciones siguen siendo aproximaciones.
+El motor usa pasos de 1/60 s. La comparación cubre rutinas aisladas. Aún falta contrastar partidas completas imagen a imagen. La NES calcula valores pseudoaleatorios a partir de la RAM. El port usa números aleatorios del navegador, por lo que las trayectorias pueden diferir. El bloqueo de salidas, el contacto entre tanques, la aparición inicial y algunas animaciones siguen siendo aproximaciones.
 
 El lector musical se ejecuta durante la extracción. Web Audio sintetiza pulso, triángulo y ruido a partir de las secuencias. La mezcla de canales, los filtros, el timbre y la sincronización con los eventos siguen siendo aproximados. Se han extraído las 28 pistas, pero hay escenas del original aún sin incorporar. Los gráficos usan una conversión aproximada de color. El menú de pausa, parte de los indicadores y la vista en primera persona son propios. Queda pendiente el multijugador.
