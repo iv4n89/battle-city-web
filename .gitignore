@@ -4,3 +4,4 @@ dist/
 *.NES
 public/
 *.zip
+pages-dist/

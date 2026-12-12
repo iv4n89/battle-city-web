@@ -1,9 +1,10 @@
 // Port of the score reader at $EB4F. Expand notes once, at extraction time.
 // Rows contain duration in ticks, control, sweep, timer low and timer high.
 export function readTracks(rom){
+ const view=new DataView(rom.buffer,rom.byteOffset,rom.byteLength)
  const offset=0x10-0xc000
  return Array.from({length:28},(_,id)=>{
-   const start=rom.readUInt16LE(offset+0xecfe+id*2)+offset
+   const start=view.getUint16(offset+0xecfe+id*2,true)+offset
    let pos=0
    const read=()=>rom[start+pos++]
    const channel=read(),loops=[0,0,0],notes=[]
@@ -13,7 +14,7 @@ export function readTracks(rom){
      if(cmd===0xe8||cmd===0xf9)return {channel,notes,loop:cmd===0xf9}
      if(cmd<=0x60){
        if(cmd<0x60){
-         const period=rom.readUInt16BE(offset+0xece6+(cmd>>3)*2)>>(cmd&7)
+         const period=view.getUint16(offset+0xece6+(cmd>>3)*2)>>(cmd&7)
          lo=period&255;hi=(hi&248)|(period>>8)
        }
        if(!duration)throw Error('Duración ausente')
