@@ -403,3 +403,14 @@ test('conserva mejoras, puntos y vida extra al cambiar de vuelta y reiniciar la 
    assert.equal(next.lives,4)
  }
 })
+
+test('cada aparición despeja solo su propia casilla de hielo',()=>{
+ const level=empty()
+ for(const i of [0,6,12])level[i]=12
+ const m=new Match(level,stage)
+ assert.deepEqual([...m.ice],[0,12])
+ m.spawnNext()
+ assert.deepEqual([...m.ice],[0])
+ m.spawnNext()
+ assert.equal(m.ice.size,0)
+})

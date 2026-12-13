@@ -495,3 +495,67 @@ for score in [19900,20000,20100,98760,100000,1234567]:
 subprocess.run(['node','--experimental-strip-types','verify-record.mjs'],
                input=json.dumps(records),text=True,check=True)
 print('6 comparaciones de récord y 4 pantallas verificadas')
+# Read the background directly from the nametable and attribute bytes.
+rom=Path(sys.argv[1]).read_bytes()
+maps=[]
+for stage in range(1,36):
+    cpu=MPU()
+    ram=cpu.memory
+    ram[0xc000:]=rom[16:16400]
+    ram[0xd8f6]=0x60
+    ram[0x51],ram[0x6c],ram[0x85]=3,5,stage
+    for addr in [0xc9b0,0xf000,0xcaf5,0xc331,0xc2e6]:
+        cpu.pc=addr
+        cpu.a=stage
+        cpu.stPushWord(0x7fff)
+        for _ in range(100000):
+            if cpu.pc==0x8000:
+                break
+            if cpu.pc==0xd8f6:
+                ram[12]=0
+            cpu.step()
+        else:
+            raise RuntimeError(hex(cpu.pc))
+    maps.append(ram[1024:2048])
+subprocess.run(['node','--experimental-strip-types','verify-picture.mjs',sys.argv[1]],
+               input=json.dumps(maps),text=True,check=True)
+
+# Compare channel writes after arbitration, including idle and held channels.
+mixes=[]
+for events,duration in [
+    ({0:[1,2,3],12:[15,12,10],30:[0],75:[0],120:[4,5,6],240:[7,8,11]},360),
+    ({0:[17],10:[13],12:[14],23:[9],30:[6],75:[7,8],115:[4,5]},195),
+    ({0:[18],15:[15,16],20:[12,13,14],40:[6,10],50:[0],70:[0]},130),
+    ({0:[21,22,23],129:[6,9,10],240:[19,20],320:[24,25,26]},510),
+    ({0:[18],18:[17],44:[-17],54:[17],75:[-17],90:[0],100:[0]},145),
+    ({0:[27],8:[27],20:[19,20],21:[19,20]},70)
+]:
+    cpu=MPU()
+    ram=cpu.memory
+    ram[0xc000:]=rom[16:16400]
+    ticks=[]
+    for frame in range(duration):
+        requests=events.get(frame,[])
+        if 0 in requests:
+            ram[0x6d]^=1
+        for track in requests:
+            ram[0x300+abs(track)]=int(track>0 or (track==0 and ram[0x6d]))
+        output=['hold']*4
+        cpu.pc=0xea7e
+        cpu.sp=255
+        for _ in range(6000):
+            if cpu.pc==0xeb41:
+                break
+            if cpu.pc==0xeadb and not cpu.x%4:
+                track=ram[0xf4]
+                start=0x31d+track*8
+                output[cpu.x//4]=[track,*ram[start:start+4]]
+            if cpu.pc==0xeb07:
+                output[cpu.x//4]=None
+            cpu.step()
+        else:
+            raise RuntimeError(hex(cpu.pc))
+        ticks.append([requests,ram[0x6d],output])
+    mixes.append(ticks)
+subprocess.run(['node','--experimental-strip-types','verify-channels.mjs'],
+               input=json.dumps(mixes),text=True,check=True)

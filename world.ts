@@ -33,8 +33,10 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
    box(i,.32,6.5,.5,.64,14,edge)
    box(6.5,.32,i,13,.64,.5,edge)
  }
+ const ground=new Map<number,T.Mesh>()
  const walls=new Map<number,T.Mesh>()
  function syncWalls(){
+   for(const [i,mesh] of ground)if(level[i]===13){scene.remove(mesh);ground.delete(i)}
    for(const [key,m] of walls)if(!game.walls.has(key)){scene.remove(m);walls.delete(key)}
    for(const [key,id] of game.walls){
      const material=materials[id===4?14+(game.damage.get(key)??15):id]
@@ -52,7 +54,7 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
  level.forEach((id,i)=>{
    if(id!==11&&id!==12)return
    const height=id===11?.16:.01
-   box(i%13+.5,height/2,Math.floor(i/13)+.5,1,height,1,materials[id])
+   ground.set(i,box(i%13+.5,height/2,Math.floor(i/13)+.5,1,height,1,materials[id]))
  })
  const emblem=new T.CanvasTexture(eagle)
  emblem.colorSpace=T.SRGBColorSpace
@@ -212,13 +214,14 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
          Math.abs(x)>=Math.abs(z)?(x>0?128:64):(z>0?32:16)
        const buttons=Number(input.tap||input.fire||keys.has('Space'))|(keys.has('KeyX')?2:0)
        game.classicTick(direction|buttons)
+       moving=!!direction&&(game.active||!!game.star)
      }else{
        if(game.active)p.yaw+=axis('ArrowLeft','ArrowRight')*dt*2
        const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
        const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw)
        game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
      }
-     if(!retro||((game.frame+1)&3)!==2)moving=p.x!==oldX||p.z!==oldZ
+     if(!retro)moving=p.x!==oldX||p.z!==oldZ
      if(!retro)game.tick(dt,input.tap||input.fire||keys.has('Space'))
      input.tap=false
    }

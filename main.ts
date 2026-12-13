@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {terrainPixels} from './scenery'
 import {makeDemo,demoFrames} from './demo'
 import {makeHud} from './hud'
 import {tallyAt} from './tally'
@@ -96,9 +97,9 @@ function goto(next:Screen){
  if(['title','demo','record','closing','opening','ending','over'].includes(next))animation=requestAnimationFrame(animate)
  pauseOptions=false
  if(next==='pause'){
-   sound.clear();sound.play(0)
+   sound.pause(true)
    if(world?.retro)animation=requestAnimationFrame(animate)
- }else if(screen==='pause'&&next==='play')sound.play(0)
+ }else if(screen==='pause'&&next==='play')sound.pause(false)
  if(next==='result'&&world){
    lastScore=world.game.score
    if(world.game.outcome!=='VICTORIA')best=Math.max(best,lastScore)
@@ -563,7 +564,8 @@ async function loadData(){
      // Pages origin and frame before returning the asset bundle.
      window.parent.postMessage('battle-city:ready:v1','*')
    })
-   if((payload as {presentation?:Partial<Screens>}|null)?.presentation?.record)return payload
+   const bundle=payload as {presentation?:Partial<Screens>,tracks?:Track[]}|null
+   if(bundle?.presentation?.record&&bundle.tracks?.[18]?.loopFrom)return payload
  }
  const url=pages?new URL('./game.json',import.meta.url):document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json'
  const response=await fetch(url)
@@ -600,15 +602,13 @@ async function start(){
  goldenEagle=emblem(['','#ae6018','#b44914','#ffcd48'])
  levels=data.levels
  original=structuredClone(levels)
- images=data.tiles.concat(data.bricks,[data.tiles[10],data.tiles[10]]).map((pixels,id)=>{
+ images=terrainPixels(data).map(pixels=>{
    const tile=document.createElement('canvas')
    tile.width=tile.height=16
    const ctx=tile.getContext('2d')!
-   const terrain=id>=30?10:id>=14?4:id
-   const bank=id>=30?id-29:0
-   const offset=16*bank+data.scenery.attributes[terrain]*4
    pixels.forEach((v,i)=>{
-     ctx.fillStyle=nes[data.scenery.palettes[offset+v]]
+     if(v===null)return
+     ctx.fillStyle=nes[v]
      ctx.fillRect(i%16,i>>4,1,1)
    })
    return tile

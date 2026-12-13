@@ -217,7 +217,6 @@ export class Match {
      }
    })
    if(combat){
-     for(const x of [0,6,12])this.clearCell(x,0)
      this.clearCell(4,12)
      // $CAF5 rewrites six columns across four rows, including the empty
      // perimeter around the brick enclosure.
@@ -249,6 +248,7 @@ export class Match {
    // $DB48 tests the slot, not the distance to the spawn point.
    const slot=[5,4,3,2].find(i=>!this.bots.some(b=>b.slot===i)&&!this.sparks.some(s=>s.slot===i))
    if(slot===undefined)return
+   this.clearCell(Math.floor(x),0)
    const code=wave[this.spawn++]
    const carrier=rules.carriers.includes(this.spawn)
    if(carrier){this.pickup=undefined;this.popup=undefined}

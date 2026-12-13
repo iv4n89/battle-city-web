@@ -135,3 +135,34 @@ test('el récord se alinea a la derecha y conserva el rótulo',async()=>{
  assert.ok(cells.slice(416).every((v,i)=>!v||i%32>=10))
  assert.equal(cells.length,960)
 })
+
+test('prioridad, pausa y duración del motor en reposo',async()=>{
+ const {Channels}=await import('./channels.ts')
+ const {tracks}=JSON.parse(readFileSync('game.json'))
+ const mixer=new Channels()
+ mixer.play(18)
+ const starts=[]
+ for(let i=0;i<16;i++){
+   const write=mixer.tick(tracks)[1]
+   if(write&&write!=='hold')starts.push(i)
+ }
+ assert.deepEqual(starts,[1,2,6,10,14])
+ mixer.play(6,13,15)
+ mixer.tick(tracks)
+ const writes=mixer.tick(tracks)
+ assert.equal(writes[0].id,15)
+ assert.equal(writes[1].id,6)
+ mixer.paused=true
+ mixer.play(0)
+ assert.deepEqual(mixer.tick(tracks),[null,null,null,null])
+ assert.equal(mixer.tick(tracks)[1].id,0)
+})
+
+test('los huecos de los árboles conservan la transparencia',async()=>{
+ const {terrainPixels}=await import('./scenery.ts')
+ const data=JSON.parse(readFileSync('game.json'))
+ const images=terrainPixels(data)
+ assert.ok(images[11].includes(null))
+ assert.deepEqual(images[11].map(v=>v===null),data.tiles[11].map(v=>!v))
+ assert.ok(images[13].every(v=>v===15))
+})

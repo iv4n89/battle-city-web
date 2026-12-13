@@ -5,13 +5,20 @@ export function readTracks(rom){
  const offset=0x10-0xc000
  return Array.from({length:28},(_,id)=>{
    const start=view.getUint16(offset+0xecfe+id*2,true)+offset
-   let pos=0
+   let pos=0,loopFrom=0
    const read=()=>rom[start+pos++]
    const channel=read(),loops=[0,0,0],notes=[]
    let control=read(),sweep=read(),hi=read(),lo=channel===4?read():0,duration=0
    for(let guard=0;guard<2048;guard++){
      const cmd=read()
-     if(cmd===0xe8||cmd===0xf9)return {channel,notes,loop:cmd===0xf9}
+     if(cmd===0xe8)return {channel,notes,loop:false}
+     if(cmd===0xf9){
+       // $ECA5 jumps directly to the note, preserving the last duration.
+       if(loopFrom)return {channel,notes,loop:true,loopFrom}
+       loopFrom=notes.length
+       pos=read()
+       continue
+     }
      if(cmd<=0x60){
        if(cmd<0x60){
          const period=view.getUint16(offset+0xece6+(cmd>>3)*2)>>(cmd&7)

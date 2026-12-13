@@ -1,4 +1,5 @@
-export type Track={channel:number,notes:number[][],loop:boolean}
+import {Channels} from './channels.ts'
+export type Track={channel:number,notes:number[][],loop:boolean,loopFrom?:number}
 const rate=48000,clock=1789773
 const lengths=[10,254,20,2,40,4,80,6,160,8,60,10,14,12,26,14,12,16,24,18,48,20,96,22,192,24,72,26,16,28,32,30]
 const noisePeriods=[4,8,16,32,64,96,128,160,202,254,380,508,762,1016,2034,4068]
@@ -52,8 +53,11 @@ export class Sound {
  private ctx?:AudioContext
  private buffers=new Map<number,AudioBuffer>()
  private sources=new Map<number,AudioBufferSourceNode>()
+ private driver=new Channels()
  private engine=0
- private introEnd=0
+ private timer?:number
+ private next=0
+ private scheduled=new Set<AudioBufferSourceNode>()
  unlock(){
    if(this.muted||!window.AudioContext)return
    try{
@@ -61,13 +65,22 @@ export class Sound {
      if(this.ctx.state!=='running')void this.ctx.resume().catch(()=>{})
    }catch{this.muted=true}
  }
- private stop(id:number){
-   this.sources.get(id)?.stop()
-   this.sources.delete(id)
- }
  clear(){
-   for(const id of this.sources.keys())this.stop(id)
-   this.engine=0;this.introEnd=0
+   if(this.timer!==undefined)window.clearInterval(this.timer)
+   this.timer=undefined
+   for(const node of this.scheduled)node.stop()
+   this.scheduled.clear()
+   this.sources.clear()
+   this.driver=new Channels()
+   this.engine=0
+ }
+ pause(value:boolean){
+   this.driver.paused=value
+   if(value)this.play(0)
+   else{
+     this.driver.stop(0)
+     this.play()
+   }
  }
  toggle(){
    this.muted=!this.muted
@@ -77,38 +90,63 @@ export class Sound {
  play(...ids:number[]){
    const ctx=this.ctx
    if(!ctx||this.muted)return
-   const time=ctx.currentTime
-   for(const id of ids){
-     const track=this.tracks[id]
-     if(!track)continue
-     let buffer=this.buffers.get(id)
-     if(!buffer){
-       const samples=synthesize(track)
-       buffer=ctx.createBuffer(1,samples.length,rate)
-       buffer.getChannelData(0).set(samples)
-       this.buffers.set(id,buffer)
+   this.driver.play(...ids.filter(id=>this.tracks[id]))
+   if(this.timer===undefined){
+     this.next=ctx.currentTime
+     this.timer=window.setInterval(()=>this.pump(ctx),8)
+   }
+ }
+ // Queue a short window on the audio clock, independent of display FPS.
+ private pump(ctx:AudioContext){
+   this.next=Math.max(this.next,ctx.currentTime)
+   while(this.next<ctx.currentTime+.025){
+     const time=this.next
+     this.next+=1/60
+     this.driver.tick(this.tracks).forEach((write,channel)=>{
+       if(write==='hold')return
+       this.sources.get(channel)?.stop(time)
+       this.sources.delete(channel)
+       if(!write)return
+       const {id,note}=write,track=this.tracks[id]
+       let buffer=this.buffers.get(id)
+       if(!buffer){
+         const samples=synthesize(track)
+         buffer=ctx.createBuffer(1,samples.length,rate)
+         buffer.getChannelData(0).set(samples)
+         this.buffers.set(id,buffer)
+       }
+       const source=ctx.createBufferSource()
+       source.buffer=buffer
+       if(track.loop){
+         const gain=ctx.createGain()
+         gain.gain.value=.29
+         source.connect(gain).connect(ctx.destination)
+       }else source.connect(ctx.destination)
+       source.onended=()=>{
+         this.scheduled.delete(source)
+         if(this.sources.get(channel)===source)this.sources.delete(channel)
+       }
+       this.sources.set(channel,source)
+       this.scheduled.add(source)
+       let offset=0
+       for(let n=0;n<note;n++)offset+=track.notes[n][0]
+       source.start(time,offset/60,track.notes[note][0]/60)
+     })
+     if(!this.driver.active&&!this.sources.size){
+       window.clearInterval(this.timer)
+       this.timer=undefined
+       return
      }
-     this.stop(id)
-     const source=ctx.createBufferSource()
-     source.buffer=buffer
-     source.loop=track.loop
-     if(track.loop){
-       const gain=ctx.createGain()
-       gain.gain.value=.29
-       source.connect(gain).connect(ctx.destination)
-     }else source.connect(ctx.destination)
-     source.onended=()=>{if(this.sources.get(id)===source)this.sources.delete(id)}
-     this.sources.set(id,source)
-     source.start(time)
-     if(id===1)this.introEnd=time+buffer.duration
    }
  }
  motor(moving:boolean){
-   if(!this.ctx||this.muted||this.ctx.currentTime<this.introEnd)return
+   if(!this.ctx||this.muted)return
    const id=moving?17:18
    if(this.engine===id)return
-   this.stop(this.engine)
+   // $DB0B keeps the idle loop advancing underneath the moving loop.
+   if(!this.engine)this.play(18)
+   if(moving)this.play(17)
+   else this.driver.stop(17)
    this.engine=id
-   this.play(id)
  }
 }

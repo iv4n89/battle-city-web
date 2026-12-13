@@ -1,4 +1,4 @@
-import {blastFrame,large} from './effects'
+import {blastFrame,large} from './effects.ts'
 import type {Match,Bot} from './match'
 export type Sprite=(code:number,palette:number)=>HTMLCanvasElement
 

@@ -17,12 +17,12 @@ La referencia es la copia japonesa identificada en `extract.mjs`. Las comparacio
 | Reaparición | 17.216 imágenes de estrella, control y escudo en 64 fases del reloj. | Se omite la escritura de terreno en $E3AD. |
 | Bonificaciones | 1.536 combinaciones de los seis objetos, cuatro grados de mejora y 64 fases de reloj con $E972. Se comprueban puntos, vidas, mejoras, temporizadores y efectos sobre un enemigo activo y otro en aparición. | No cubre todas las interacciones con disparos simultáneos. |
 | Enemigos | 9.010 decisiones con las mismas entradas y bytes aleatorios. | Las rutas de una partida real dependen también del orden de actualización y de la RAM. |
-| Imagen | Los dos rótulos de ladrillo coinciden en sus 960 celdas cada uno. Los patrones, atributos y tres bancos de color del terreno salen del cartucho. | Queda comparar la conversión RGB y las capturas completas. |
+| Imagen | Los dos rótulos de ladrillo coinciden en sus 960 celdas cada uno. Se comparan 4.542.720 índices de color de fondo con la tabla de nombres, los atributos y los gráficos del cartucho. Son 35 fases de 208 × 208 píxeles con tres paletas de agua y la primera salida enemiga ya despejada. | Se aísla el fondo inicial. Faltan los sprites, la conversión RGB y las capturas completas. |
 | Indicadores | Se comparan las dos columnas de la derecha con las escrituras de $C7C8 a $C8C0 en 230 estados. Se prueban las 70 fases con 1, 3 y 11 vidas y el vaciado de la reserva. | Un jugador. |
 | Pausa y derrota | Se contrastan las posiciones, patrones y atributos de los sprites durante 256 fotogramas de $C8F9 y otros 256 de $C972. | Se parte de una fase fija del reloj. Las opciones y los botones táctiles son añadidos. |
 | Récord | Se verifican seis comparaciones de $D97D y las 960 celdas de cuatro puntuaciones con $C44B y $D951. | Queda medir la fase inicial del cambio de paleta y la mezcla de los tres canales. |
 | Demostración | `python attract.py juego.nes --check` ejecuta la preparación de $C3B5 y reproduce las llamadas de $C41D. Compara los gráficos, los cambios de fondo y los sprites de 3.041 fotogramas con `demo.json`. | Se repite una ejecución controlada, sin sonido. Se omiten los límites de sprites por línea y las variaciones del reloj de la consola. |
-| Audio | 2.800 pasos de las 28 secuencias antes de la mezcla. | Faltan la comparación de la señal de salida y la sincronización de música y efectos simultáneos. |
+| Audio | 2.812 pasos de las 28 secuencias y 1.410 pasos de $EA7E en seis escenas con prioridades, pausas, reinicios y cambios de motor. Se comparan los registros enviados, los silencios y las notas mantenidas en cada canal. | Se programan las mismas solicitudes en ambas pruebas. Falta comparar la señal de salida de Web Audio con la consola y los tiempos de solicitud en partidas completas. |
 
 ## Comparación sin inyectar memoria
 
