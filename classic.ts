@@ -33,7 +33,7 @@ export function spriteCache(patterns:Record<number,number[]>,palette:number[]):S
  }
 }
 export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,sprite:Sprite){
- const {player:p,frame:f}=game
+ const {frame:f}=game
  c.fillStyle='#000';c.fillRect(0,0,208,208)
  const layer=(id:number)=>level.forEach((v,i)=>{
    if(v===id)c.drawImage(images[id],i%13*16,Math.floor(i/13)*16)
@@ -49,9 +49,13 @@ export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],ima
    const [code,pal]=enemyFrame(game,bot)
    draw(bot.x,bot.z,code,pal)
  }
- if(game.star)draw(p.x,p.z,game.star,3)
- if(game.active)draw(p.x,p.z,game.power*32+(Math.round(game.aimYaw*2/Math.PI)&3)*8+game.tread,0)
- if(game.active&&game.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
+ for(const pilot of game.pilots){
+   const p=pilot.player,yaw=pilot.slot?p.yaw:game.aimYaw
+   if(pilot.star)draw(p.x,p.z,pilot.star,3)
+   if(pilot.active&&!(pilot.stun&&(f&8)))
+     draw(p.x,p.z,pilot.power*32+(Math.round(yaw*2/Math.PI)&3)*8+pilot.tread,pilot.slot)
+   if(pilot.active&&pilot.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
+ }
  for(const s of game.shots){
    const dir=Math.round(Math.atan2(-s.dx,-s.dz)*2/Math.PI)&3
    c.drawImage(sprite(0xb1+2*dir,2),0,0,8,16,Math.round(s.x*16)-5,Math.round(s.z*16)-8,8,16)

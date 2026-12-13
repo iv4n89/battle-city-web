@@ -1,11 +1,12 @@
 # Auditoría de fidelidad de Battle City
 
-La referencia es la copia japonesa identificada en `extract.mjs`. Las comparaciones se hacen sobre el modo clásico de un jugador. El navegador ejecuta TypeScript. Python y py65 se usan fuera del juego para contrastar rutinas del cartucho.
+La referencia es la copia japonesa identificada en `extract.mjs`. Las comparaciones se hacen sobre el modo clásico de un jugador, salvo donde se indica cooperativo. El navegador ejecuta TypeScript. Python y py65 se usan fuera del juego para contrastar rutinas del cartucho.
 
 ## Qué se ha comprobado
 
 | Área | Comprobación reproducible | Límite |
 | --- | --- | --- |
+| Cooperativo local | Se contrastan las dos apariciones, el último hueco de enemigo, los 35 intervalos entre apariciones, 92 contactos entre compañeros y cinco recuentos con las rutinas de la ROM. | Falta comparar partidas completas con dos mandos. |
 | Campaña | En las 70 fases se comparan el índice del mapa, el contador de dificultad, los 20 tipos de la oleada y la fase siguiente con $F000, $C391, $E42B, $E3B8 y $C259. | No se han completado 70 partidas en paralelo. |
 | Puntos | Siete puntuaciones entre 19.500 y 100.000 contrastadas con $D138, incluida la vida única a los 20.000. | Falta comprobar el desbordamiento del marcador. |
 | Apariciones | 700 entradas de la primera vuelta, incluidas posición, clase, portador y blindaje. | Falta contrastar el fotograma inicial y las salidas ocupadas en partidas completas. |
@@ -85,7 +86,7 @@ Las pruebas de Node cubren el paso 35 a 36 y el reinicio 70 a 1 con cuatro estre
 1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Queda ampliar las pruebas a otras semillas, varios objetos consecutivos, mejoras con dos disparos y estados que sobreviven al cambio de fase.
 2. **Partidas completas.** Contrastar una victoria desde el inicio hasta la siguiente fase con los mismos mandos, incluyendo recogidas en movimiento. El port deja el mando en reposo durante los últimos 128 fotogramas tras eliminar la oleada. En la derrota aún congela parte de la simulación.
 3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, sincronización de la demostración y el récord, transición del editor a la campaña, entrada y salida de pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
-4. **Segundo jugador.** La opción cooperativa original, sus reglas compartidas y el modo en línea siguen pendientes. La segunda fila del menú abre actualmente la vista 3D.
+4. **Segundo jugador.** En 2 PLAYER se comparten el tablero y la base en un dispositivo. La selección de $CA74 permite seis enemigos y $C3A9 reduce el contador en 20 fotogramas. $DE8E reparte la persecución entre los dos tanques. Queda comparar secuencias largas con dos mandos, la sincronización de apariciones y las colisiones simultáneas. El modo en línea sigue pendiente.
 
 La cámara libre, la geometría de los enemigos, los controles táctiles, la pantalla completa y los accesos rápidos son adaptaciones intencionadas. Su comportamiento se prueba por separado.
 

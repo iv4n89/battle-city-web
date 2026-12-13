@@ -191,6 +191,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
  window.addEventListener('keyup',e=>keys.delete(e.code),opts)
  window.addEventListener('blur',()=>keys.clear(),opts)
  const input={x:0,z:0,fire:false,tap:false}
+ const input2={...input}
  const axis=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
  let moving=false
  let last=performance.now(),pending=0,raf=0
@@ -205,19 +206,21 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
      const p=game.player
      let x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
      if(retro){
-       x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')
+       if(!game.second){x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')}
      }else if(game.active)game.viewYaw=game.aimYaw+axis('ArrowLeft','ArrowRight')*dt*2
      if(combat){
        const direction=drivePad(x,z,game.viewYaw??0)
        const buttons=Number(input.tap||input.fire||keys.has('Space'))|(retro&&keys.has('KeyX')?2:0)
-       game.classicTick(direction|buttons,!retro)
-       moving=!!direction&&(game.active||!!game.star)
+       const dir2=game.second?drivePad(axis('ArrowRight','ArrowLeft')+input2.x,axis('ArrowDown','ArrowUp')+input2.z,0):0
+       const fire2=Number(input2.tap||input2.fire||keys.has('Enter')||keys.has('NumpadEnter'))|(keys.has('ShiftRight')?2:0)
+       game.classicTick(direction|buttons,!retro,dir2|fire2)
+       moving=!!direction&&(game.active||!!game.star)||!!dir2&&!!(game.second?.active||game.second?.star)
      }else{
        const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
        const sin=Math.sin(game.aimYaw),cos=Math.cos(game.aimYaw)
        moving=game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
      }
-     input.tap=false
+     input.tap=input2.tap=false
    }
    scene?.draw()
    refresh()
@@ -228,5 +231,5 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    cancelAnimationFrame(raf)
    scene?.stop()
  }
- return {game,input,retro,stop,render:()=>scene?.draw(),moving:()=>moving,pause(value:boolean){paused=value;keys.clear();input.x=input.z=0;input.fire=input.tap=false}}
+ return {game,input,input2,retro,stop,render:()=>scene?.draw(),moving:()=>moving,pause(value:boolean){paused=value;keys.clear();for(const pad of [input,input2]){pad.x=pad.z=0;pad.fire=pad.tap=false}}}
 }

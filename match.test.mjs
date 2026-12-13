@@ -334,7 +334,7 @@ test('primeros 100 ticks con mando y generador nativos en tres mapas',()=>{
 })
 test('recuento con una clase vacía y sonido previo a cada cambio de cifra',()=>{
  const at=t=>tallyAt([2,0,1,3],t)
- assert.deepEqual(at(36),{rows:[null,null,null,null],sounds:1,total:null,end:353})
+ assert.deepEqual(at(36),{rows:[null,null,null,null],other:[],sounds:1,total:null,total2:null,bonusAt:233,end:353})
  assert.deepEqual(at(37).rows,[1,null,null,null])
  assert.deepEqual(at(85).rows,[2,0,null,null])
  assert.deepEqual(at(115).rows,[2,0,1,null])
@@ -508,4 +508,69 @@ test('el tanque 3D avanza 45 píxeles por segundo y queda bloqueado por media ca
  clear.viewYaw=.4
  for(let i=0;i<60;i++)clear.classicTick(forward,true)
  assert.equal(clear.player.z,12.5-45/16)
+})
+
+const duo=()=>new Match(empty(),{...stage,coop:true})
+test('dos mandos independientes y seis huecos de enemigo',()=>{
+ const g=duo()
+ g.classicTick(17,false,65)
+ assert.equal(g.player.z,12.5-1/16)
+ assert.equal(g.second.player.x,8.5-1/16)
+ assert.deepEqual(g.shots.map(s=>s.slot),[1,0])
+ for(let i=0;i<6;i++)g.spawnNext()
+ assert.deepEqual(g.bots.map(b=>b.slot),[7,6,5,4,3,2])
+})
+test('el compañero queda inmóvil durante 200 pasos y conserva el disparo',()=>{
+ const g=duo(),p=g.second
+ g.bots=[];g.cooldown=999;p.shield=0
+ g.hitTank({...p.player,owner:g.player})
+ g.classicTick(0,false,17)
+ assert.equal(g.shots[0].owner,p.player)
+ while(p.stun)g.classicTick(0,false,16)
+ assert.equal(g.frame,267)
+ assert.equal(p.player.z,12.5)
+ assert.equal(p.lives,3)
+ g.classicTick(0,false,16)
+ assert.ok(p.player.z<12.5)
+})
+test('la partida sigue si queda un tanque, incluso al cambiar de fase',()=>{
+ const g=duo()
+ g.lives=1;g.shield=0
+ g.hitTank({...g.player,hostile:true})
+ for(let i=0;i<33;i++)g.classicTick(0)
+ assert.equal(g.lives,0)
+ assert.ok(!g.outcome)
+ const next=duo()
+ next.inherit(g);next.beginStage()
+ for(let i=0;i<40;i++)next.classicTick(0)
+ assert.ok(!next.active&&next.second.active)
+ next.second.lives=1;next.second.shield=0
+ next.hitTank({...next.second.player,hostile:true})
+ for(let i=0;i<33;i++)next.classicTick(0)
+ assert.equal(next.outcome,'FIN DE PARTIDA')
+})
+test('el segundo conserva sus puntos y la estrella, cobra el bonus una vez',()=>{
+ const g=duo(),p=g.second,b=g.bots[0]
+ g.pickup={...p.player,kind:3}
+ g.classicTick(0)
+ b.birth=0
+ g.hitTank({...b,owner:p.player})
+ assert.deepEqual([p.power,p.score,p.kills[0],g.score,g.power],[1,600,1,0,0])
+ g.outcome='VICTORIA'
+ g.finishTally();g.finishTally()
+ const next=duo()
+ next.inherit(g)
+ assert.deepEqual([next.second.score,next.second.power,next.second.kills[0]],[1600,1,0])
+})
+test('los enemigos reparten la persecución entre los tanques vivos',()=>{
+ for(const [first,second,expected] of [[3,3,[0xc0,0xd0]],[3,0,[0xd0,0xd0]],[0,3,[0xc0,0xc0]]]){
+   const g=duo()
+   g.spawnNext()
+   g.lives=first;g.second.lives=second
+   g.frame=22*64
+   g.random=()=>0
+   for(const b of g.bots)Object.assign(b,{birth:0,code:0xa0,state:0x90})
+   g.classicTick(0)
+   assert.deepEqual(g.bots.map(b=>b.state),expected)
+ }
 })

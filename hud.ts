@@ -1,7 +1,7 @@
 import type {Screens} from './screens'
 
 // Two columns of the 32×30 nametable, starting at column 29.
-export function sidebar(reserve:number,lives:number,round:number){
+export function sidebar(reserve:number,lives:number,round:number,lives2?:number){
  const cells=Array<number>(60).fill(0x11)
  cells.fill(0x6a,6,6+reserve)
  cells[34]=0x58;cells[35]=0x13
@@ -12,6 +12,10 @@ export function sidebar(reserve:number,lives:number,round:number){
    cells.splice(2*(row+1)-ids.length,ids.length,...ids)
  }
  digits(Math.max(0,lives-1),18)
+ if(lives2!==undefined){
+   cells[40]=0x5a;cells[41]=0x13;cells[42]=0x14
+   digits(Math.max(0,lives2-1),21)
+ }
  digits(round,25)
  return cells
 }
@@ -46,10 +50,10 @@ export function makeHud(data:Screens,colors:string[],spriteColors:string[]){
    }
    return image
  }
- return (field:HTMLCanvasElement,reserve:number,lives:number,round:number,kind:'pause'|'ending'|undefined,frame:number)=>{
+ return (field:HTMLCanvasElement,reserve:number,lives:number,round:number,kind:'pause'|'ending'|undefined,frame:number,lives2?:number)=>{
    ctx.fillStyle=colors[3];ctx.fillRect(0,0,256,240)
    ctx.drawImage(field,16,16)
-   sidebar(reserve,lives,round).forEach((id,i)=>ctx.drawImage(tile(id),232+8*(i%2),8*(i>>1)))
+   sidebar(reserve,lives,round,lives2).forEach((id,i)=>ctx.drawImage(tile(id),232+8*(i%2),8*(i>>1)))
    if(kind)for(const [y,id,,x] of overlay(kind,frame))ctx.drawImage(tile(id,true),x,y+1)
    return screen
  }

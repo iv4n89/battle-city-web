@@ -599,3 +599,82 @@ for d in range(4):
     directions.append([(ram[0xb8]-120)//8,(ram[0xc2]-120)//8])
 subprocess.run(['node','--experimental-strip-types','verify-editor.mjs',sys.argv[1]],
                input=json.dumps([initial,ticks,directions]),text=True,check=True)
+
+# Co-op spawn, contact, friendly fire and the two independent score columns.
+rom=Path(sys.argv[1]).read_bytes()[16:16400]
+def duo_init():
+    global cpu,ram
+    cpu=MPU()
+    ram=cpu.memory
+    ram[0xc000:]=rom
+    ram[0x83]=ram[0x85]=1
+    ram[0x51:0x53]=[3,3]
+    for addr in range(0x1c,0x45,8):
+        ram[addr]=255
+    for addr in (0xd8f6,0xd470,0xd47e,0xd7b4,0xd467):
+        ram[addr]=0x60
+
+def duo_run(addr):
+    cpu.pc=addr
+    cpu.stPushWord(0x7fff)
+    for _ in range(50000):
+        if cpu.pc==0x8000:
+            return
+        cpu.step()
+    raise RuntimeError(hex(cpu.pc))
+
+duo_init()
+ram[0xca78]=0x60
+duo_run(0xca58)
+last_slot=ram[0x6c]
+delays=[]
+for level in range(1,36):
+    ram[0x85]=level
+    duo_run(0xc391)
+    delays.append(ram[0x84])
+duo_init()
+duo_run(0xc331)
+spawns=[[ram[0x90+i],ram[0x98+i]] for i in [0,1]]
+contacts=[]
+for target in [0,1]:
+    for shield in [0,1]:
+        for dx in range(-11,12):
+            duo_init()
+            ram[0x90+target]=ram[0x98+target]=120
+            ram[0xa0+target]=160
+            ram[0x89+target]=shield
+            other=1-target
+            ram[0xcc+other]=64
+            ram[0xb8+other],ram[0xc2+other]=120+dx,120
+            duo_run(0xe83f)
+            contacts.append([target,shield,dx,ram[0x6f+target],ram[0xcc+other]])
+tallies=[]
+for first,second,alive,base_alive in [
+    ([1,2,0,0],[1,1,0,0],3,128),([0,2,1,0],[2,1,1,1],3,128),
+    ([1,0,0,0],[0,0,1,0],3,128),([2,0,0,0],[0,0,0,0],0,128),
+    ([1,2,0,0],[1,1,0,0],3,0)]:
+    duo_init()
+    ram[0x68],ram[0x51]=base_alive,alive
+    ram[0x73:0x7b]=first+second
+    cpu.pc=0xccd4
+    cpu.stPushWord(0x7fff)
+    frame=0
+    sounds=set()
+    bonus=None
+    for _ in range(500000):
+        if cpu.pc==0x8000:
+            break
+        if cpu.pc==0xd8f6:
+            frame+=1
+            ram[12]=ram[13]=0
+        if cpu.pc in [0xcd2a,0xcd48]:
+            sounds.add(frame)
+        if cpu.pc in [0xce7e,0xced9]:
+            bonus=frame
+        cpu.step()
+    else:
+        raise RuntimeError(hex(cpu.pc))
+    scores=[int(''.join(map(str,ram[i:i+7]))) for i in (0x15,0x1d)]
+    tallies.append([first,second,alive,base_alive,frame,sorted(sounds),bonus,scores])
+subprocess.run(['node','--experimental-strip-types','verify-coop.mjs'],
+               input=json.dumps([spawns,contacts,tallies,last_slot,delays]),text=True,check=True)

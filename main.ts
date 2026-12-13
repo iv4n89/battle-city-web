@@ -70,7 +70,7 @@ function animateTally(now:number){
  if(screen!=='result'||!world)return
  const elapsed=Math.floor((now-tallyStart)*60/1000)
  if(elapsed!==tally){tally=elapsed;draw()}
- const {end}=tallyAt(world.game.kills,tally)
+ const {end}=tallyAt(world.game.kills,tally,world.game.second?.kills)
  if(tally<end)animation=requestAnimationFrame(animateTally)
  else if(world.game.outcome!=='VICTORIA')goto('over')
  else play(true,world.retro,true)
@@ -81,7 +81,7 @@ function goto(next:Screen){
  sceneFrame=next==='title'?240:0
  if(next==='title'){
    sceneStart-=4000
-   sheets.scores(lastScore,best)
+   sheets.scores(lastScore,best,lastScore2)
  }
  if(next==='editor'){cursor=new Construction();pad=0}
  if(next==='ending'&&world){
@@ -104,7 +104,8 @@ function goto(next:Screen){
  }else if(screen==='pause'&&next==='play')sound.pause(false)
  if(next==='result'&&world){
    lastScore=world.game.score
-   if(world.game.outcome!=='VICTORIA')best=Math.max(best,lastScore)
+   lastScore2=world.game.second?.score
+   if(world.game.outcome!=='VICTORIA')best=Math.max(best,lastScore,lastScore2??0)
    tally=lastCount=0;tallyStart=performance.now()
    animation=requestAnimationFrame(animateTally)
    sound.clear()
@@ -137,7 +138,7 @@ function play(combat=false,retro=false,advance=false){
        if(world?.game.combat)sound.motor(world.moving())
        draw()
      }
-   },{rules,wave:waves[difficulty-1],number:difficulty,round,constructed},retro,sprite)
+   },{rules,wave:waves[difficulty-1],number:difficulty,round,constructed,coop:combat&&retro&&coop},retro,sprite)
    if(previous)world.game.inherit(previous)
    if(combat){
      world.game.sound=id=>sound.play(id)
@@ -203,6 +204,7 @@ function menu(x:number,y:number,rows:[string,Action][]){
    targets.push({x:x-25,y:top-6,w:192,h:20,action,index:i})
  })
 }
+let coop=false,lastScore2:number|undefined
 let retroChoice=true,lastScore=0,best=20000,record=20000
 let sceneStart=0,sceneFrame=0,animation=0
 function animate(now:number){
@@ -240,9 +242,10 @@ function animate(now:number){
  animation=requestAnimationFrame(animate)
 }
 function finishOver(){
- leave(lastScore>record?'record':'title')
+ leave(Math.max(lastScore,lastScore2??0)>record?'record':'title')
 }
-function selectStage(retro:boolean){
+function selectStage(retro:boolean,two=false){
+ coop=two
  sound.unlock()
  retroChoice=retro
  goto('closing')
@@ -270,7 +273,7 @@ function title(){
    targets.push({x:0,y:0,w,h,action:skipIntro})
    return
  }
- options=[()=>selectStage(true),()=>selectStage(false),()=>{custom=true;goto('editor')}]
+ options=[()=>selectStage(true),()=>selectStage(true,true),()=>{custom=true;goto('editor')},()=>selectStage(false)]
  options.forEach((action,index)=>targets.push({x:x+52*scale,y:y+(132+16*index)*scale,w:162*scale,h:16*scale,action,index}))
  const left=w-29,top=10
  for(const a of [0,1])for(const b of [0,1]){
@@ -282,6 +285,11 @@ function title(){
 function stage(){
  rect(0,0,w,h,'#747474')
  const x=Math.round(w/2),y=Math.round(h/2)
+ if(coop){
+   text('2 PLAYERS',x,y-83,'#000',10,'center')
+   text(touch?'I   IZQUIERDA':'I   WASD + ESPACIO',x,y-58,'#000',8,'center')
+   text(touch?'II  DERECHA':'II  FLECHAS + INTRO',x,y-42,'#000',8,'center')
+ }
  if(prepared)text('CONSTRUCTION',x,y-4,'#000',8,'center')
  else c.drawImage(sheets.stageLabel(level+1),x-36,y-4)
  for(const dir of [-1,1]){
@@ -374,10 +382,33 @@ document.addEventListener('mousemove',e=>{
  if(screen==='play'&&world&&!world.retro&&world.game.active)
    world.game.viewYaw=world.game.aimYaw-e.movementX*.003
 })
-const fingers=new Map<number,{kind:'move'|'aim'|'fire',last:number}>()
+function duoControls(second:boolean){
+ const side=(n:number)=>second?w-n:n
+ return {x:side(portrait?40:48),y:h-56,fx:side(portrait?108:48),fy:portrait?h-56:h-143}
+}
+const fingers=new Map<number,{second?:boolean,kind:'move'|'aim'|'fire',last:number}>()
 function control(e:PointerEvent,x:number,y:number){
  if(!world)return
  const {game,input}=world
+ if(game.second&&e.pointerType!=='mouse'){
+   if(e.type==='pointerdown'){
+     const second=x>w/2
+     const pos=duoControls(second)
+     const fire=Math.hypot(x-pos.fx,y-pos.fy)<32
+     if(!fire&&Math.hypot(x-pos.x,y-pos.y)>48)return
+     canvas.setPointerCapture(e.pointerId)
+     fingers.set(e.pointerId,{second,kind:fire?'fire':'move',last:0})
+   }
+   const finger=fingers.get(e.pointerId)
+   if(!finger)return
+   const pad=finger.second?world.input2:input
+   const pos=duoControls(!!finger.second)
+   if(finger.kind==='move'){
+     const dx=x-pos.x,dy=y-pos.y,d=Math.max(26,Math.hypot(dx,dy))
+     pad.x=dx/d;pad.z=dy/d
+   }else if(e.type==='pointerdown')pad.fire=pad.tap=true
+   return
+ }
  if(e.pointerType==='mouse'&&!world.retro){
    if(e.type==='pointerdown'&&e.button===0){
      captureMouse()
@@ -404,11 +435,13 @@ function control(e:PointerEvent,x:number,y:number){
 }
 function release(e:PointerEvent){
  painting=false
- const kind=fingers.get(e.pointerId)?.kind
+ const finger=fingers.get(e.pointerId)
+ const kind=finger?.kind
  fingers.delete(e.pointerId)
  if(!world)return
- if(kind==='move')world.input.x=world.input.z=0
- if(kind==='fire'||e.pointerType==='mouse')world.input.fire=false
+ const pad=finger?.second?world.input2:world.input
+ if(kind==='move')pad.x=pad.z=0
+ if(kind==='fire'||e.pointerType==='mouse')pad.fire=false
 }
 function hud(){
  if(!world)return
@@ -422,7 +455,7 @@ function hud(){
    classic(pixels,game,game.terrain,images,game.outcome==='BASE DESTRUIDA'?ruins:eagle,sprite)
  if(world.retro){
    const kind=screen==='pause'?'pause':screen==='ending'&&game.outcome!=='VICTORIA'?'ending':undefined
-   const frame=classicHud(field,game.reserve,game.lives,game.round,kind,sceneFrame+(kind==='pause'?game.frame:0))
+   const frame=classicHud(field,game.reserve,game.lives,game.round,kind,sceneFrame+(kind==='pause'?game.frame:0),game.second?.lives)
    const available=h-(portrait&&touch?114:0)
    const scale=Math.min(available/240,(w-(portrait?0:touch?190:104))/256)
    const width=Math.round(256*scale),height=Math.round(240*scale)
@@ -456,6 +489,18 @@ function hud(){
    if(game.lives<3&&game.shield>2.65)rect(0,0,w,h,'#ff442231')
  }
  if(touch&&screen==='play'){
+   if(game.second){
+     for(const second of [false,true]){
+       const {x,y,fx,fy}=duoControls(second)
+       const pad=second?world.input2:input,color=second?'#80d329':gold
+       disc(x,y,34,'#100e2188')
+       disc(x+pad.x*21,y+pad.z*21,14,color)
+       disc(fx,fy,26,dark)
+       disc(fx,fy,22,pad.fire?white:color)
+       text(second?'II':'I',fx,fy-5,dark,10,'center')
+     }
+     return
+   }
    disc(56,h-58,38,'#100e2188')
    disc(56+input.x*25,h-58+input.z*25,15,'#fff2d6be')
    if(game.combat){
@@ -497,13 +542,18 @@ function draw(){
  if(screen==='result'&&world){
    rect(0,0,w,h,'#000')
    const game=world.game,won=game.outcome==='VICTORIA'
-   const {rows,sounds,total}=tallyAt(game.kills,tally)
+   const {rows,sounds,total,other,total2,bonusAt}=tallyAt(game.kills,tally,game.second?.kills)
+   if(game.second&&tally>=bonusAt&&!game.bonusWinner){
+     game.finishTally()
+     if(game.bonusWinner)sound.play(27)
+   }
    if(sounds>lastCount){sound.play(19,20);lastCount=sounds}
    const scale=Math.min(w/256,h/240)
    const x=Math.round(w/2),y=Math.round(h/2-120*scale)
-   c.drawImage(sheets.results(tally,game.round,record,game.score,rows,rules.points,total,sprite),
+   c.drawImage(sheets.results(tally,game.round,record,game.score,rows,rules.points,total,sprite,
+     game.second?{score:game.second.score,rows:other,total:total2,bonus:game.bonusWinner?.slot}:undefined),
      Math.round(x-128*scale),y,256*scale,240*scale)
-   menu(x-58,Math.round(y+204*scale),[
+   if(!game.second)menu(x-58,Math.round(y+204*scale),[
      [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{const retro=world?.retro;play(true,retro,won)}],
      ['MENÚ PRINCIPAL',()=>leave('title')]])
  }
@@ -521,8 +571,8 @@ function draw(){
    menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>{custom=!!world?.game.stage.constructed;leave('editor')}],
      [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],
      [sound.muted?'SONIDO  OFF':'SONIDO  ON',()=>{sound.toggle();draw()}],['MENÚ PRINCIPAL',()=>leave('title')]])
-   text(world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD MOVER · RATÓN GIRAR',w/2,y+133,muted,8,'center')
-   text(world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
+   text(world?.game.second?(touch?'I  CONTROLES IZQUIERDOS':'I  WASD + ESPACIO'):world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD MOVER · RATÓN GIRAR',w/2,y+133,muted,8,'center')
+   text(world?.game.second?(touch?'II  CONTROLES DERECHOS':'II  FLECHAS + INTRO'):world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
  }
  if(message && performance.now()<until){
    rect(0,h-28,w,28,dark);text(message,w/2,h-18,gold,8,'center')
@@ -650,7 +700,7 @@ async function start(){
  const data:{scenery:{attributes:number[],palettes:number[]},presentation:Screens,ruins:number[],tracks:Track[],rules:Rules,bricks:number[][],waves:number[][],sprites:Record<number,number[]>,levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await loadData()
  if(!data.presentation||!data.scenery)throw Error('Vuelve a ejecutar npm run extract')
  sheets=makeScreens(data.presentation)
- sheets.scores(lastScore,best)
+ sheets.scores(lastScore,best,lastScore2)
  sound.tracks=data.tracks
  rules=data.rules;waves=data.waves;sprite=spriteCache(data.sprites,rules.palettes)
  nes={0x30:'#fcfcfc',0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666',

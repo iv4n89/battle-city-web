@@ -31,12 +31,14 @@ export function makeScreens(data:Screens){
  }
  line(2,3,player);line(11,3,high)
  line(11,17,start)
- line(11,19,[...start,32,51,68])
+ line(11,19,[50,...start.slice(1)])
  line(11,21,build)
- line(11,23,brand);line(4,25,copyright);line(6,27,rights)
- function scores(last:number,best:number){
+ line(11,23,[...start,32,51,68])
+ line(11,25,brand);line(4,27,copyright);line(6,28,rights)
+ function scores(last:number,best:number,last2?:number){
    const digits=(value:number)=>Array.from(String(value).padStart(2,'0').slice(-6).padStart(6,' '),v=>v.charCodeAt(0))
    line(4,3,digits(last));line(14,3,digits(best))
+   line(22,3,last2===undefined?Array(8).fill(32):[95,107,...digits(last2)])
  }
  const stage=document.createElement('canvas')
  stage.width=72;stage.height=8
@@ -69,7 +71,7 @@ export function makeScreens(data:Screens){
      rc.globalCompositeOperation='source-over'
    }
  }
- function results(frame:number,stage:number,record:number,score:number,rows:(number|null)[],points:number[],total:number|null,sprite:(code:number,pal:number)=>HTMLCanvasElement){
+ function results(frame:number,stage:number,record:number,score:number,rows:(number|null)[],points:number[],total:number|null,sprite:(code:number,pal:number)=>HTMLCanvasElement,second?:{score:number,rows:(number|null)[],total:number|null,bonus?:number}){
    rc.clearRect(0,0,256,240)
    const numeric=(right:number,y:number,n:number,color?:string)=>{
      const digits=String(n)
@@ -100,6 +102,25 @@ export function makeScreens(data:Screens){
      resultLabel(6,23,'TOTAL')
    }
    if(total!==null)numeric(14,23,total)
+   if(second&&frame>=3){
+     resultLabel(21,7,'_kPLAYER','#df3018')
+     numeric(29,9,second.score,'#fcb044')
+     second.rows.forEach((value,i)=>{
+       const y=12+i*3
+       resultLabel(17,y,']')
+       if(frame>=4)resultLabel(26,y,'PTS')
+       if(value!==null){
+         numeric(20,y,value)
+         numeric(25,y,value*points[i])
+       }
+     })
+     if(second.total!==null)numeric(20,23,second.total)
+     if(second.bonus!==undefined){
+       const x=second.bonus?22:3
+       resultLabel(x,25,'BONUS','#df3018')
+       resultLabel(x,26,'1000 PTS','#fcb044')
+     }
+   }
    return result
  }
  function highScore(score:number,nes:Record<number,string>){
