@@ -22,7 +22,7 @@ function snapshot(){
 }
 const native=!process.argv.includes('--assisted')
 const next=game.random
-let previous=0,draws=0
+let draws=0
 const first=new Map()
 for(const [i,[pad,bytes,expected]] of frames.entries()){
  let used=0
@@ -38,9 +38,7 @@ for(const [i,[pad,bytes,expected]] of frames.entries()){
    }
    return value
  }
- game.steer(pad&128?1:pad&64?-1:0,pad&32?1:pad&16?-1:0)
- game.tick(1/60,!!(pad&~previous&3),pad)
- previous=pad
+ game.classicTick(pad)
  const actual=snapshot()
  actual.random=used
  expected.random=bytes.length

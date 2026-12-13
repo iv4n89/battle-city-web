@@ -49,6 +49,7 @@ export class Match {
  private beforeMove={x:0,z:0,tread:0}
  private playerRow=0
  private sliding=false
+ private previousRecovery=0
  private playerState=0xa0
  private finishBirth(){
    // $E3CB consumes the next nonempty run when the star disappears.
@@ -56,19 +57,45 @@ export class Match {
    while(r[0x8f]<4&&!r[0x8b+r[0x8f]])r[0x8f]++
    if(r[0x8f]<4)r[0x8b+r[0x8f]]--
  }
- private drawShield(){
+ // $DA7B draws two halves. These registers survive even when no canvas
+ // is attached, and $D44D can sample them on the following simulation tick.
+ private spriteRegisters(x:number,z:number,code:number,palette:number,behindTrees=true){
    const r=this.scratch
-   r[4]=2
-   // $DA3D checks the forest bit under each half of the shield.
-   const row=13*Math.floor(this.player.z)
-   for(const dx of [-5,3]){
-     if(this.terrain[row+Math.floor(this.player.x+dx/16)]===11)r[4]|=r[0x6e]
+   r[4]=palette
+   if(behindTrees){
+     const row=13*Math.floor(z)
+     for(const dx of [-5,3]){
+       if(this.terrain[row+Math.floor(x+dx/16)]===11)r[4]|=32
+     }
    }
-   r[0x47]=r[0x54]=Math.round(this.player.x*16)+16
-   r[0x55]=Math.round(this.player.z*16)+16
+   r[0x47]=r[0x54]=Math.round(x*16)+16
+   r[0x55]=Math.round(z*16)+16
    r[0x48]=r[0x55]-8
    r[0]=(r[0x55]>>3)<<5
-   r[0x53]=0x2b+((this.frame&2)<<1)
+   r[0x53]=code+2
+ }
+ private finishSprites(){
+   // $DEA6 processes slots 0..7 after shots. Only the last occupied
+   // slot's writes to the shared sprite registers remain at frame end.
+   for(let slot=5;slot>=0;slot--){
+     const state=this.sample(0xa0+slot)
+     if(!state)continue
+     const x=(this.sample(0x90+slot)-16)/16,z=(this.sample(0x98+slot)-16)/16
+     const type=this.sample(0xa8+slot)
+     if(state>=0xe0){
+       this.spriteRegisters(x,z,0xa1+4*Math.floor(Math.abs((state&15)-7)/2),3)
+     }else if(state>=0x80){
+       const palette=!slot?0:type&4?2+((this.frame>>3)&1):this.stage.rules.colors?.[(type&3)+4*(this.frame&1)]??2
+       this.spriteRegisters(x,z,(type&0xf0)+this.sample(0xb0+slot)+8*(state&3),palette)
+     }else{
+       const phase=state>>4
+       const large=phase===3||phase===4
+       const code=phase===1&&type?0xb9+(type>>5)*4-16:
+         large?(phase===4?0xdd:0xed):0xf1+4*(phase<3?phase-1:7-phase)
+       this.spriteRegisters(x+(large?.5:0),z+(large?.5:0),code,3,false)
+     }
+     return
+   }
  }
  // $DA7B draws the shield in two halves. The second lookup leaves the
  // tile pointer under the right half in $11/$12 before enemy firing.
@@ -90,6 +117,8 @@ export class Match {
      const p=slot?bot:this.dispatch?this.beforeMove:this.player
      if(!p){
        if((a&0xf8)===0xa0){
+         // $DBF1 advances explosions in descending slot order.
+         if(this.dispatch&&slot<this.scratch[0x5a])return this.scratch[a]
          const blast=this.sparks.find(f=>f.slot===slot)
          return blast?this.destructionState(blast.age):0
        }
@@ -99,7 +128,8 @@ export class Match {
        case 0x90:return Math.round(p.x*16)+16
        case 0x98:return Math.round(p.z*16)+16
        case 0xa0:{
-         const birth=bot?bot.birth:this.recovery
+         const birth=bot?bot.birth:this.dispatch?this.previousRecovery:this.recovery
+         if(!bot&&!birth&&!this.lives)return 0
          if(birth>28){
            return this.destructionState(52-birth)
          }
@@ -116,6 +146,10 @@ export class Match {
      case 1:return 0x3f // palette page
      case 6:return this.held
      case 8:return this.pressed
+     // $DA93 reverses OAM order and resets the buffer offset to 4.
+     case 0x0d:return !this.dispatch&&this.drawingShield?(this.frame&1?252:12):4
+     case 0x0e:return this.frame&1?252:4
+     case 0x6e:return 32
      case 0x11:return this.pointer()&255
      case 0x12:return this.pointer()>>8
      // $D6B3 leaves the end of the base enclosure update in $13/$14.
@@ -125,7 +159,7 @@ export class Match {
      case 0x45:return Math.ceil(this.fort/64)
      case 0x46:return Number(this.round>35)
      case 0x4c:return 1
-     case 0x4d:return (this.frame-1)&32?1:2
+     case 0x4d:return 255 // $D529 consumes the pending palette
      case 0x51:return this.lives
      case 0x66:return Number(this.bonusLife)
      case 0x68:return 128
@@ -509,6 +543,40 @@ export class Match {
      }
    }
  }
+ // $C223 resets the clock. $C238 keeps the simulation running after
+ // the last tank disappears. A shot in flight can still cost the stage.
+ beginEnding(){
+   if(this.outcome!=='VICTORIA')return 256
+   for(const times of this.impacts.values())
+     for(let i=0;i<times.length;i++)times[i]-=this.frame
+   this.frame=0
+   return 128
+ }
+ endingTick(){
+   if(this.outcome==='VICTORIA'){
+     this.outcome=''
+     if(this.freeDrive)this.tick(1/60,false)
+     else this.classicTick(0)
+     if(!this.outcome)this.outcome='VICTORIA'
+   }else{
+     this.frame++
+     this.ageEffects()
+   }
+ }
+ inherit(previous:Match){
+   this.rng=previous.rng
+   this.score=previous.score
+   this.lives=previous.lives
+   this.power=previous.power
+   this.bonusLife=previous.bonusLife
+ }
+ // $E451 prioritizes right, left, down, up. $E122 reads newly
+ // pressed buttons while the generator can still sample the held mask.
+ classicTick(pad:number){
+   const x=pad&128?1:pad&64?-1:0
+   this.steer(x,x?0:pad&32?1:pad&16?-1:0)
+   this.tick(1/60,!!(pad&~this.held&3),pad)
+ }
  tick(dt:number,shoot:boolean,pad=this.directions|Number(shoot)){
    if(!this.combat||this.outcome)return
    if(!this.freeDrive&&!this.occupied.size)this.markTanks()
@@ -518,6 +586,7 @@ export class Match {
    this.drawingShield=this.shield>0
    this.shield=Math.max(0,Math.round(this.shield*60-1)/60)
    const wasActive=this.active
+   this.previousRecovery=this.recovery
    if(this.recovery&&(this.frame&3)!==2){
      this.recovery--
      if(this.recovery===28){
@@ -545,11 +614,14 @@ export class Match {
    if(this.freeze)this.freeze--
    if(this.popup&&!--this.popup.ticks)this.popup=undefined
    const dying=this.sparks.some(s=>s.slot!==undefined)
-   this.ageEffects()
-   if(dying&&!this.reserve&&!this.bots.length&&!this.sparks.some(s=>s.slot!==undefined)){
-     this.outcome='VICTORIA'
-     return
+   if(dying){
+     this.scratch.fill(0,0xa2,0xa6)
+     for(const effect of this.sparks)if(effect.slot!==undefined)
+       this.scratch[0xa0+effect.slot]=this.destructionState(effect.age)
    }
+   this.ageEffects()
+   // $C728 checks for victory after the remaining collisions and pickups.
+   const cleared=dying&&!this.reserve&&!this.bots.length&&!this.sparks.some(s=>s.slot!==undefined)
    // $E076 keeps a projectile slot occupied for three phases of three ticks.
    for(const [owner,times] of this.impacts){
      const active=times.filter(t=>t>this.frame)
@@ -609,7 +681,7 @@ export class Match {
    this.scratch[0x5a]=this.scratch[0x5b]=255
    this.advanceShots(dt)
    this.drawingShield=this.drawingShield||this.shield>0
-   if(this.drawingShield)this.drawShield()
+   if(this.drawingShield)this.spriteRegisters(this.player.x,this.player.z,0x29+((this.frame&2)<<1),2)
    if(shoot&&this.active&&(this.impacts.get(this.player)?.length??0)+this.shots.filter(s=>!s.hostile).length<(this.power>=2?2:1)){
      this.fire(this.player,false)
    }
@@ -677,20 +749,10 @@ export class Match {
    })
    // $E972 runs after projectile collisions.
    if(this.active&&this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
-   // $E972 scans both players. $E23B leaves the last visible bonus
-   // sprite in the same temporary registers used to draw the shield.
    if(this.pickup)this.scratch[0x49]=255
-   const item=this.popup??((this.frame&8)?this.pickup:undefined)
-   if(item){
-     const r=this.scratch
-     r[4]=2
-     r[0x47]=r[0x54]=item.x*16+16
-     r[0x55]=item.z*16+16
-     r[0x48]=r[0x55]-8
-     r[0x53]='kind' in item?0x83+item.kind*4:0x3d
-     r[0x6e]=32
-   }
+   this.finishSprites()
    this.scratch[0x3b]=Math.max(0,this.lives-1)%10
    if(!this.lives&&!this.outcome)this.outcome='FIN DE PARTIDA'
+   if(cleared&&!this.outcome)this.outcome='VICTORIA'
  }
 }

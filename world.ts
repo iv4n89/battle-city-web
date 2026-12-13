@@ -208,7 +208,10 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
      const {x:oldX,z:oldZ}=p
      if(retro){
        x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')
-       game.steer(x,z)
+       const direction=Math.max(Math.abs(x),Math.abs(z))<.2?0:
+         Math.abs(x)>=Math.abs(z)?(x>0?128:64):(z>0?32:16)
+       const buttons=Number(input.tap||input.fire||keys.has('Space'))|(keys.has('KeyX')?2:0)
+       game.classicTick(direction|buttons)
      }else{
        if(game.active)p.yaw+=axis('ArrowLeft','ArrowRight')*dt*2
        const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
@@ -216,7 +219,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
        game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
      }
      if(!retro||((game.frame+1)&3)!==2)moving=p.x!==oldX||p.z!==oldZ
-     game.tick(dt,input.tap||input.fire||keys.has('Space'))
+     if(!retro)game.tick(dt,input.tap||input.fire||keys.has('Space'))
      input.tap=false
    }
    scene?.draw()

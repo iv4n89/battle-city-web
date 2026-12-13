@@ -76,6 +76,9 @@ cpu.a=args.stage
 call(0xf000)
 call(0xcaf5)
 call(0xc331)
+# Controlled sprite-buffer phase. $DA93 reverses the write direction
+# each frame. $D491 initializes the priority mask used under trees.
+r[0x0d],r[0x0e],r[0x6e]=0,4,32
 frames=[]
 previous=0
 for frame,pad in enumerate(buttons[:args.limit],1):
@@ -83,8 +86,16 @@ for frame,pad in enumerate(buttons[:args.limit],1):
     r[6],r[8]=pad,pad&~previous
     previous=pad
     r[10],r[11],r[12]=(frame>>6)&255,frame&255,0
+    # Video interrupt, palette and OAM preparation. Audio remains isolated.
+    if r[0x4d]<128:
+        cpu.a=r[0x4d]
+        call(0xd50e)
+    call(0xda93)
     call(0xc2e6)
     call(0xe23b)
+    # $C206 and $C209 draw shots and tanks. They also affect RNG reads.
+    call(0xe0d8)
+    call(0xdea6)
     state=r[0xa0]
     walls=[]
     for y in range(26):

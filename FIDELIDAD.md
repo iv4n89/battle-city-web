@@ -22,9 +22,13 @@ La referencia es la copia japonesa identificada en `extract.mjs`. Las comparacio
 
 ## Comparación sin inyectar memoria
 
+La revisión anterior omitía las rutinas de dibujo de proyectiles y tanques del bucle de juego. Al incluirlas cambió la primera lectura aleatoria del recorrido de patrulla que depende del búfer de sprites, en el fotograma 67. Por eso las duraciones de algunos recorridos y sus huellas han cambiado. La referencia ejecuta ahora $E0D8 y $DEA6 tras $E23B. Prepara las entradas de la paleta con $D50E y el búfer de sprites con $DA93. Se fija una fase inicial reproducible con $0D a cero, $0E a 4 y $6E a 32. La fase tras recorrer los menús en una consola real puede ser distinta.
+
+El modo clásico usa la misma lectura de mando en las pruebas y en el navegador. El botón mantenido se conserva en $06 y los flancos de pulsación en $08. La prueba de doble disparo comprueba que una segunda pulsación independiente traslada el proyectil anterior a la ranura 8.
+
 La comparación independiente es la predeterminada. Se inicializan a cero los registros del generador en ambos motores. La primera vuelta del índice de memoria ya conserva los datos de las consultas al mapa, las orugas, las oleadas, los objetos y los proyectiles. El motor calcula estos valores durante la partida. El navegador no carga trazas de la NES.
 
-En la fase 1, el recorrido sin pulsaciones coincide hasta la pérdida de la última vida en el fotograma 2.657, con 10.856 extracciones aleatorias. El recorrido de patrulla termina al perder la base en el fotograma 547. El de avance y disparo coincide hasta agotar sus 800 entradas.
+En la fase 1, el recorrido sin pulsaciones coincide hasta la pérdida de la última vida en el fotograma 2.357, con 9.376 extracciones aleatorias. El recorrido de patrulla termina al perder la base en el fotograma 547. El de avance y disparo coincide hasta agotar sus 800 entradas.
 
 El recuento utiliza la cuadrícula de 256 × 240 y la tipografía del cartucho. En cinco combinaciones de bajas, `verify.py` compara con $CCD4 las cifras por clase, el total, los instantes de solicitud de sonido y la duración. La prueba omite la configuración de vídeo y la mezcla de audio. Los accesos rápidos siguen disponibles bajo el total.
 
@@ -49,11 +53,11 @@ done
 | patrol | 1 | 547 | Movimiento de ida y vuelta, giro y destrucción de la base |
 | fire | 1 a 35 | 28.000 | 800 imágenes de avance y disparo en cada mapa |
 | idle | 35 | 1.000 | Fin de la espera |
-| defeat | 1 | 2.657 | Pérdida de la última vida sin pulsar botones |
+| defeat | 1 | 2.357 | Pérdida de la última vida sin pulsar botones |
 | turns | 1, 17, 24, 28, 32, 35 | 4.680 | Cambios de sentido, giros y frenadas |
-| crossing | 1, 17, 24, 28, 32, 35 | 8.640 | Avance y fuego en varias direcciones. En 32 y 35 se pierde la base |
+| crossing | 1, 17, 24, 28, 32, 35 | 6.758 | Avance y fuego en varias direcciones. En 17, 28, 32 y 35 se pierde la base |
 
-Coinciden los campos medidos en los 45.524 fotogramas de las 50 secuencias, incluidas 162.156 extracciones aleatorias. Cuatro recorridos llegan a un desenlace y 46 agotan sus entradas. Las fases 17, 24, 28 y 32 contienen hielo. Se compara también el contador de deslizamiento y la fase de las orugas del jugador activo, incluso después de perder una vida.
+Coinciden los campos medidos en los 43.342 fotogramas de las 50 secuencias, incluidas 151.694 extracciones aleatorias. Seis recorridos llegan a un desenlace y 44 agotan sus entradas. Las fases 17, 24, 28 y 32 contienen hielo. Se compara también el contador de deslizamiento y la fase de las orugas del jugador activo, incluso después de perder una vida.
 
 Para otra secuencia usa `--inputs mando.json` con una lista de enteros, uno por fotograma. Suma 128 para derecha, 64 para izquierda, 32 para abajo, 16 para arriba y 1 o 2 para los botones de disparo. Un disparo se solicita al pulsar. Para repetirlo intercala un fotograma sin ese botón. Start y Select quedan fuera de la simulación. La opción `--trace prueba.trace.json` guarda una traza local nueva que Git ignora.
 
@@ -63,10 +67,16 @@ En GitHub Actions, `replay.test.mjs` reproduce los mismos mandos con `game.json`
 
 La prueba empieza al entrar en la fase y termina al decidirse el resultado o agotarse los mandos. No incluye el arranque completo de la consola, vídeo, señal sonora, menús ni recuento final. La RAM de partida se inicializa de forma controlada. Las coincidencias solo se aplican a los escenarios y campos medidos.
 
+## Finales y cambios de fase
+
+En cuatro escenarios preparados justo después de eliminar la oleada, `verify.py` ejecuta la rutina de $C223 a $C253 con el mando en reposo. Se comprueban los 128 fotogramas de espera y el resultado final de vidas, base, potencia y puntos. Se incluye un final limpio, un impacto sobre el jugador, un impacto sobre la base y una estrella. El motor conserva la simulación durante esta espera y aplica el resultado al marcador antes del recuento.
+
+Las pruebas de Node cubren el paso 35 a 36 y el reinicio 70 a 1 con cuatro estrellas y tres objetos temporales recogidos. Comprueban la mejora máxima, el umbral de vida extra, los puntos, la dificultad de la oleada y el reinicio de los efectos. Son pruebas de estado preparado. Ninguna de las 50 secuencias continuas completa una fase con victoria.
+
 ## Pendientes para cerrar la comparación
 
 1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Queda ampliar las pruebas a otras semillas, varios objetos consecutivos, mejoras con dos disparos y estados que sobreviven al cambio de fase.
-2. **Partidas completas.** Probar recorridos con giros y frenadas sobre hielo, interacciones con agua y bosque, recogidas encadenadas, la transición 35–36 y el reinicio 70–1. Verificar los últimos segundos de actividad durante la transición final. El port congela parte de la simulación.
+2. **Partidas completas.** Contrastar una victoria desde el inicio hasta la siguiente fase con los mismos mandos, incluyendo recogidas en movimiento. El port deja el mando en reposo durante los últimos 128 fotogramas tras eliminar la oleada. En la derrota aún congela parte de la simulación.
 3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, pantalla de récord, demostración automática, editor original, pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
 4. **Segundo jugador.** La opción cooperativa original, sus reglas compartidas y el modo en línea siguen pendientes. La segunda fila del menú abre actualmente la vista 3D.
 

@@ -213,9 +213,6 @@ for code in range(128,256,32):
             else:
                 trace.append(bool(state))
         deaths.append([code,slot,trace])
-subprocess.run(['node','--experimental-strip-types','verify-campaign.mjs'],
-               input=json.dumps([campaign_cases,awards,deaths]),text=True,check=True)
-
 # Compare two active slots on an empty field, including off-grid contacts.
 contacts=[]
 ram[:0x800]=[0]*0x800
@@ -388,3 +385,39 @@ for kills in ([0,0,0,0],[2,0,1,3],[18,2,0,0],[0,0,0,20],[5,5,5,5]):
     results.append([kills,sounds,writes,frame])
 subprocess.run(['node','--experimental-strip-types','verify-tally.mjs'],
                input=json.dumps(results),text=True,check=True)
+
+
+# $C223 runs the post-clear clock even when the last enemy is gone.
+# Isolate four cases with neutral input, an open approach to the base
+# and one existing upgrade. Record the state at the entrance to $C253.
+endings=[]
+for mode in ['clean','player','base','star']:
+    cpu=MPU()
+    ram=cpu.memory
+    ram[0xc000:]=Path(sys.argv[1]).read_bytes()[16:16400]
+    ram[0xd8f6]=0x60
+    ram[0x51],ram[0x68],ram[0x6c],ram[0x85]=3,128,5,35
+    ram[0x90],ram[0x98],ram[0xa0]=88,216,160
+    ram[0xa8]=ram[0x101]=32
+    ram[0x1c]=0xff
+    ram[0x74e:0x750]=[0xc8,0xc9]
+    ram[0x76e:0x770]=[0xca,0xcb]
+    if mode=='star':
+        ram[0x86:0x89]=[88,216,3]
+    if mode in ('player','base'):
+        ram[0xba],ram[0xc4],ram[0xce]=88 if mode=='player' else 120,184,0x42
+    ticks=0
+    cpu.pc=0xc223
+    for _ in range(600000):
+        if cpu.pc==0xc253:
+            break
+        if cpu.pc==0xd8f6:
+            ticks+=1
+            ram[10],ram[11],ram[12]=ticks>>6,ticks&255,0
+        cpu.step()
+    else:
+        raise RuntimeError(hex(cpu.pc))
+    score=int(''.join(map(str,ram[0x15:0x1c])))
+    endings.append([mode,ticks,ram[0x51],ram[0x68]==128,ram[0x101]>>5,score])
+subprocess.run(['node','--experimental-strip-types','verify-campaign.mjs'],
+               input=json.dumps([campaign_cases,awards,deaths,endings]),text=True,check=True)

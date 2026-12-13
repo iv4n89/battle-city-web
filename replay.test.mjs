@@ -25,14 +25,14 @@ const scenarios={
 // SHA-256 of $D466 results captured by replay.py, in ascending stage order.
 // Prefix each frame with the number of draws, including frames with zero draws.
 const reference={
-  patrol:'110f374f2edee5ebb8734733b4ffa2892370e4b02073101263367ced35e6d943',
-  fire:'be37fa3aa7c825282be3b2419b569aeac7ff39908a83ee47ea8168d1678831cc',
-  idle:'b89ba2a14ed821a3b51cec3dfc2ea1a250126aaf99aa555f7c2ea1805f335093',
-  defeat:'9162f01b65080afcf6ee30273771baeb5a8cf6326a330b5b6f86aaaf3eb2fccf',
-  turns:'20447bc175b36fc9fa1297a9ef68bcf63a9f554db37ea6d1dcbc7f4b6375fe2e',
-  crossing:'9200e08c1395aadc990eb17b1e75d08c0d474d0f3ee2d7bd7583a23ba7709590'
+  patrol:'0d52adfbe9ce4ab43060b7b76bcc6c28e9d2e2add740f0359771046779bb908b',
+  fire:'12c39f69545e9f5cd1c26676d8835bed8ec7cac813aeb809cf5cf73dcbd12835',
+  idle:'60c74a1d57f3e3b917b170bca5a8a2f7f32a408861ce0693ccbd7b5e78d8e1d7',
+  defeat:'28b0d49aab2bcf3d9a5463f5b27b6faf6d0136f61bbf52d06f5df08f588abd63',
+  turns:'2b30f2f68ef4db77536e65f51995816a62d5f49e5df863fcaa8b145fb1b404aa',
+  crossing:'d62186fa55f9036879e156574516bde343c4f810051593c6a89a9f1791310935'
 }
-const ends={'patrol-1':547,'defeat-1':2657,'crossing-32':1399,'crossing-35':745}
+const ends={'patrol-1':547,'defeat-1':2357,'crossing-17':611,'crossing-28':1505,'crossing-32':649,'crossing-35':745}
 for(const [name,[stages,inputs]] of Object.entries(scenarios)){
   test('secuencia aleatoria de la NES · '+name,()=>{
     const hash=createHash('sha256')
@@ -46,12 +46,9 @@ for(const [name,[stages,inputs]] of Object.entries(scenarios)){
         draws.push(value)
         return value
       }
-      let previous=0
       for(const pad of inputs){
         draws.length=0
-        game.steer(pad&128?1:pad&64?-1:0,pad&32?1:pad&16?-1:0)
-        game.tick(1/60,!!(pad&~previous&3),pad)
-        previous=pad
+        game.classicTick(pad)
         hash.update(Uint8Array.of(draws.length,...draws))
         if(game.outcome)break
       }

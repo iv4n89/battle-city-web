@@ -320,7 +320,7 @@ test('el orden del array no decide qué blindado recibe el impacto',()=>{
 test('primeros 100 ticks con mando y generador nativos en tres mapas',()=>{
  const {levels,rules,waves}=JSON.parse(readFileSync(new URL('./game.json',import.meta.url)))
  // $D466 and $90/$98/$A0 for slot 5, captured with the fire scenario.
- for(const [number,cursor,value,x,y,state] of [[1,48,189,120,46,162],[26,60,253,153,24,163],[35,61,111,120,24,138]]){
+ for(const [number,cursor,value,x,y,state] of [[1,48,125,120,46,162],[26,61,44,120,24,161],[35,61,239,120,24,138]]){
    const m=new Match(levels[number-1],{number,rules,wave:waves[number-1]})
    m.beginStage()
    for(let i=0;i<100;i++){
@@ -340,4 +340,66 @@ test('recuento con una clase vacía y sonido previo a cada cambio de cifra',()=>
  assert.equal(at(218).total,null)
  assert.equal(at(219).total,6)
  assert.equal(tallyAt([0,0,0,0],165).total,0)
+})
+test('el mando clásico dispara por pulsación y admite dos botones independientes',()=>{
+ const m=new Match(empty(),stage)
+ m.freeze=400
+ m.power=2
+ m.classicTick(1)
+ m.classicTick(1)
+ assert.equal(m.shots.length,1)
+ m.classicTick(3)
+ assert.deepEqual(m.shots.map(s=>s.slot),[8,0])
+ m.classicTick(3)
+ assert.equal(m.shots.length,2)
+ for(let i=0;i<100;i++)m.classicTick(3)
+ assert.equal(m.shots.length,0)
+ m.classicTick(0)
+ m.classicTick(2)
+ assert.equal(m.shots.length,1)
+})
+test('una victoria sigue resolviendo impactos y objetos hasta el recuento',()=>{
+ for(const mode of ['clean','player','base','star']){
+   const m=new Match(empty(),{...stage,wave:[128]})
+   m.power=1
+   const b=m.bots[0]
+   b.birth=0
+   m.hitTank({...b,hostile:false})
+   for(let i=0;i<48;i++)m.classicTick(0)
+   assert.equal(m.outcome,'VICTORIA')
+   m.shield=0
+   m.walls.clear()
+   if(mode==='star')m.pickup={...m.player,kind:3}
+   if(mode==='base'||mode==='player')m.shots.push({x:mode==='base'?6.5:4.5,z:10.5,dx:0,dz:1,speed:7.5,hostile:true,slot:2})
+   const ticks=m.beginEnding()
+   assert.equal(ticks,128)
+   for(let i=0;i<ticks;i++)m.endingTick()
+   assert.equal(m.outcome,mode==='base'?'BASE DESTRUIDA':'VICTORIA')
+   assert.equal(m.power,mode==='player'?0:mode==='star'?2:1)
+   assert.equal(m.lives,mode==='player'?2:3)
+   assert.equal(m.score,mode==='star'?600:100)
+ }
+})
+test('conserva mejoras, puntos y vida extra al cambiar de vuelta y reiniciar la campaña',async()=>{
+ const {campaign}=await import('./campaign.ts')
+ const {waves,rules,levels}=JSON.parse(readFileSync(new URL('./game.json',import.meta.url)))
+ for(const round of [35,70]){
+   const m=new Match(levels[34],{number:35,round,rules,wave:waves[34]})
+   m.score=19000
+   for(let i=0;i<4;i++)m.collect(3)
+   m.collect(0)
+   m.collect(1)
+   m.collect(2)
+   assert.deepEqual([m.power,m.lives,m.score],[3,4,22500])
+   const target=campaign(round).next
+   const {map,difficulty}=campaign(target)
+   const next=new Match(levels[map],{number:difficulty,round:target,rules,wave:waves[difficulty-1]})
+   next.beginStage()
+   next.inherit(m)
+   assert.deepEqual([map,difficulty,target],round===35?[0,35,36]:[0,1,1])
+   assert.deepEqual([next.power,next.lives,next.score,next.bonusLife],[3,4,22500,true])
+   assert.deepEqual([next.shield,next.freeze,next.fort,next.kills],[0,0,0,[0,0,0,0]])
+   next.collect(3)
+   assert.equal(next.lives,4)
+ }
 })

@@ -52,6 +52,7 @@ function notify(value:string){
  message=value;until=performance.now()+2400
  setTimeout(draw,2450);draw()
 }
+let endingFrames=0
 let tally=0
 let tallyStart=0,lastCount=0
 function animateTally(now:number){
@@ -72,9 +73,8 @@ function goto(next:Screen){
    sheets.scores(lastScore,best)
  }
  if(next==='ending'&&world){
-   lastScore=world.game.score
+   endingFrames=world.game.beginEnding()
    record=best
-   best=Math.max(best,lastScore)
    sound.clear()
    if(world.game.outcome!=='VICTORIA')sound.play(7,world.game.lives?11:8)
  }
@@ -82,6 +82,8 @@ function goto(next:Screen){
  if(['title','closing','opening','ending','over'].includes(next))animation=requestAnimationFrame(animate)
  if(next==='pause'){sound.clear();sound.play(0)}
  if(next==='result'&&world){
+   lastScore=world.game.score
+   best=Math.max(best,lastScore)
    tally=lastCount=0;tallyStart=performance.now()
    animation=requestAnimationFrame(animateTally)
    sound.clear()
@@ -113,13 +115,7 @@ function play(combat=false,retro=false,advance=false){
        draw()
      }
    },{rules,wave:waves[difficulty-1],number:difficulty,round},retro,sprite)
-   if(previous){
-     world.game.rng=previous.rng
-     world.game.score=previous.score
-     world.game.lives=previous.lives
-     world.game.power=previous.power
-     world.game.bonusLife=previous.bonusLife
-   }
+   if(previous)world.game.inherit(previous)
    if(combat){
      world.game.sound=id=>sound.play(id)
      sound.play(1,2,3)
@@ -163,8 +159,8 @@ function animate(now:number){
  else if(screen==='opening'&&frame>=16){goto('play');return}
  else if(screen==='ending'){
    const game=world!.game
-   if(frame>=(game.outcome==='VICTORIA'?128:256)){goto('result');return}
-   for(let i=sceneFrame;i<frame;i++){game.frame++;game.ageEffects()}
+   for(let i=sceneFrame;i<Math.min(frame,endingFrames);i++)game.endingTick()
+   if(frame>=endingFrames){goto('result');return}
    world!.render()
    sceneFrame=frame
    draw()

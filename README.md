@@ -27,7 +27,7 @@ Con la extracción ya hecha, `npm run offline` genera `dist/BattleCity.html` par
 
 Pulsa una tecla o toca la pantalla para saltar la entrada. Selecciona **1 PLAYER** para jugar en el tablero de 208 × 208 píxeles o **1 PLAYER 3D** para la vista en primera persona. Elige la fase con las flechas y pulsa **START** o Enter. **CONSTRUCTION** abre el editor. Defiende el águila al sur del mapa y elimina los 20 enemigos. Empiezas con tres vidas. Los disparos de ambos bandos pueden destruir la base. El agua deja pasar los proyectiles. El acero requiere la mejora máxima.
 
-Los enemigos que parpadean sueltan un objeto al recibir el primer impacto. El casco protege, el reloj congela, la pala refuerza la base, la estrella mejora tu tanque, la granada elimina a los rivales activos y el tanque da una vida. Al alcanzar 20.000 puntos ganas una vida extra una vez por partida. Al pasar de nivel conservas vidas, puntos y mejoras. Tras la fase 35 vuelven los mapas desde el primero con las oleadas y el ritmo de la fase 35. Después de la fase 70 se reinicia el ciclo.
+Los enemigos que parpadean sueltan un objeto al recibir el primer impacto. El casco protege, el reloj congela, la pala refuerza la base, la estrella mejora tu tanque, la granada elimina a los rivales activos y el tanque da una vida. Al alcanzar 20.000 puntos ganas una vida extra una vez por partida. Tras eliminar la oleada quedan 128 fotogramas durante los que los proyectiles en vuelo todavía pueden alcanzar al jugador o destruir la base. Al pasar de nivel conservas vidas, puntos y mejoras permanentes. Tras la fase 35 vuelven los mapas desde el primero con las oleadas y el ritmo de la fase 35. Después de la fase 70 se reinicia el ciclo.
 
 Cada partida reserva espacio para la base, sus defensas y los puntos de aparición. Los cambios se aplican sobre una copia del nivel. Desde el editor, **Explorar 3D** permite recorrer el terreno sin combate.
 
@@ -37,8 +37,8 @@ La portada, el editor y la pausa se dibujan en el juego. Pulsa **F** o elige **P
 
 - **Sonido** — Pulsa M o usa la opción de sonido en pausa. Web Audio se activa al iniciar una partida.
 - **Portada** — Usa el ratón, W/S o las flechas verticales. Cambia de nivel con las flechas horizontales y confirma con Enter.
-- **Móvil** — Usa el disco izquierdo para moverte, desliza en la zona libre para girar y pulsa o mantén el botón amarillo para disparar. Para jugar en el teléfono se recomienda abrir el juego servido por HTTPS en horizontal.
-- **Disparo** — Clic izquierdo o barra espaciadora. Puedes mantenerlos pulsados.
+- **Móvil** — Usa el disco izquierdo para moverte, desliza en la zona libre para girar y pulsa el botón amarillo para disparar. Para jugar en el teléfono se recomienda abrir el juego servido por HTTPS en horizontal.
+- **Disparo** — Clic izquierdo o barra espaciadora. En 2D se dispara al pulsar y X equivale al segundo botón del mando. En 3D puedes mantener pulsado para repetir el disparo.
 - **Clásico 2D** — Flechas o WASD para moverte en cuatro direcciones. En móvil usa el disco y el botón de disparo.
 - **Primera persona** — WASD para moverte. Mueve el ratón para girar en horizontal sin mantener pulsado ningún botón. El juego intenta capturar el cursor al empezar o al hacer clic izquierdo. Si el navegador bloquea la captura, puedes girar dentro de la ventana o usar las flechas horizontales. Pulsa P o el icono de pausa para abrir el menú sin salir de pantalla completa. Esc también puede salir de pantalla completa según el navegador.
 - **Editor** — Pinta con el botón izquierdo y borra con el derecho. Con teclado, mueve el cursor con las flechas, selecciona con Q/E, pinta con Espacio y borra con Supr. Usa Av Pág/Re Pág para cambiar de mapa, Mayús+R para restaurar, Enter para explorar y Esc para volver a la portada. Las ediciones se conservan hasta recargar la página.
