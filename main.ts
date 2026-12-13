@@ -185,13 +185,6 @@ function skipIntro(){
 }
 function title(){
  rect(0,0,w,h,'#000')
- if(locked){
-   const x=w/2,y=h/2
-   text('BATTLE CITY',x,y-38,'#ec4624',18,'center')
-   text('PARTIDA PRIVADA',x,y,gold,10,'center')
-   text('ENTRA DESDE LA WEB DEL GRUPO',x,y+26,white,8,'center')
-   return
- }
  if(!levels.length){text(message?'ERROR DE CARGA':'CARGANDO...',w/2,h/2,white,8,'center');return}
  const scale=Math.min(w/256,h/240)
  const x=Math.floor((w-256*scale)/2),y=Math.floor((h-240*scale)/2)
@@ -465,7 +458,7 @@ function draw(){
  if(message && performance.now()<until){
    rect(0,h-28,w,28,dark);text(message,w/2,h-18,gold,8,'center')
  }
- const label='Battle City · '+(locked?'Partida privada':screen)+' · Nivel '+number()
+ const label='Battle City · '+screen+' · Nivel '+number()
  if(canvas.getAttribute('aria-label')!==label)canvas.setAttribute('aria-label',label)
 }
 function pointer(e:PointerEvent){
@@ -533,11 +526,10 @@ window.onkeydown=e=>{
 window.onresize=resize
 window.onblur=()=>{if(screen==='play')goto('pause')}
 document.onfullscreenchange=resize
-let locked=false
 async function loadData(){
- if(import.meta.env.MODE==='pages'){
-   if(window.parent===window)return null
-   return new Promise<unknown>(resolve=>{
+ const pages=import.meta.env.MODE==='pages'
+ if(pages&&window.parent!==window){
+   const payload=await new Promise<unknown>(resolve=>{
      const done=(value:unknown)=>{
        clearTimeout(timer)
        window.removeEventListener('message',receive)
@@ -547,14 +539,16 @@ async function loadData(){
        if(event.source!==window.parent||event.data?.type!=='battle-city:data:v1')return
        done(event.data.payload)
      }
-     const timer=setTimeout(()=>done(null),10000)
+     const timer=setTimeout(()=>done(null),750)
      window.addEventListener('message',receive)
      // This readiness signal contains no data. The parent checks the exact
      // Pages origin and frame before returning the asset bundle.
      window.parent.postMessage('battle-city:ready:v1','*')
    })
+   if(payload)return payload
  }
- const response=await fetch(document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json')
+ const url=pages?new URL('./game.json',import.meta.url):document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json'
+ const response=await fetch(url)
  if(!response.ok||!response.headers.get('content-type')?.includes('json'))throw Error('Datos ausentes')
  return response.json()
 }
@@ -563,7 +557,6 @@ async function start(){
  const face=new FontFace('Arcade','url('+font+')')
  document.fonts.add(await face.load())
  const data:{scenery:{attributes:number[],palettes:number[]},presentation:Screens,ruins:number[],tracks:Track[],rules:Rules,bricks:number[][],waves:number[][],sprites:Record<number,number[]>,levels:number[][],tiles:number[][],eagle:number[],eaglePalette:number[]}=await loadData()
- if(!data){locked=true;draw();return}
  if(!data.presentation||!data.scenery)throw Error('Vuelve a ejecutar npm run extract')
  sheets=makeScreens(data.presentation)
  sheets.scores(lastScore,best)

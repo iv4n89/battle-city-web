@@ -8,9 +8,9 @@ Prototipo nativo en TypeScript, Canvas y Three.js. Requiere Node 22.12+ y un nav
 
 Cada envío a `main` ejecuta las pruebas sin ROM y compila con `npm run pages`. El flujo de GitHub Actions publica solo `pages-dist`, con rutas relativas y la copia de `public` deshabilitada. Como configuración inicial hay que elegir **GitHub Actions** en **Settings → Pages → Source**. El flujo también permite un despliegue manual desde Actions.
 
-La página pública sirve el motor. Para jugar desde la web del grupo, genera el lanzador con `npm run portal` tras la extracción y aloja únicamente `dist/Grupo.html` en una ruta que compruebe la sesión también al acceder directamente al archivo. Usa una respuesta privada sin caché compartida. El lanzador incluye los recursos del juego, por lo que debe permanecer en la zona protegida. No requiere elegir archivos ni introducir otra contraseña.
+[Jugar directamente en GitHub Pages](https://iv4n89.github.io/battle-city-web/). El juego carga los 35 niveles sin pedir cuenta ni archivos. Cualquier visitante puede descargar los recursos de `game.json`, incluidos mapas, gráficos, oleadas, reglas y pistas de sonido. La ROM completa queda fuera del repositorio y del despliegue.
 
-El lanzador abre el motor de Pages en un iframe y entrega los datos en memoria al recibir la señal del juego. Comprueba tanto la ventana como el origen de destino. La integración requiere que la web permita ese iframe y el script del lanzador. Para actualizar el motor basta con publicar en main. Si cambia el formato o el contenido de los recursos, vuelve a generar el lanzador. Para alojar todo sin depender de Pages, utiliza el HTML autónomo.
+La web del grupo puede enlazar a Pages o integrarlo en un iframe con permiso de pantalla completa. El lanzador anterior `Grupo.html` sigue funcionando y tiene prioridad si entrega los datos al iniciar. El acceso restringido de la web del grupo solo protege esa web. Para jugar sin depender de Pages, utiliza el HTML autónomo.
 
 ## Uso local
 
