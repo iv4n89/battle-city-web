@@ -12,6 +12,8 @@ La referencia es la copia japonesa identificada en `extract.mjs`. Las comparacio
 | Contacto | 2.304 movimientos de un píxel entre dos tanques en campo libre, en cuatro direcciones, con $E181 y $DC97. | Los cruces múltiples se miden por separado. |
 | Cruces | 544 situaciones con cuatro enemigos rápidos convergiendo sobre el jugador. Se comparan posición, estado, fase de oruga y consumo de números aleatorios. Otros 84 casos comprueban qué enemigo recibe el impacto entre dos blindados. | Falta combinar varios impactos en una misma imagen y tipos de enemigo distintos. |
 | Terreno | 5.184 casos contra $E604. Se combinan las 16 máscaras de ladrillo, acero y agua a ambos lados, cuatro direcciones, dos profundidades y dos potencias. Se comprueban los bloques restantes, el impacto y las dos señales de sonido. | La prueba aísla un disparo cada vez. |
+| CONSTRUCTION | Se comprueban las 676 celdas de fondo de 8 × 8 y 444 fotogramas de movimiento, repetición, pintura, cambio de pieza y parpadeo con $C0EA. | La paleta táctil, la vista 3D y la selección de mapas son extensiones. |
+| Dirección | Se contrastan las cuatro direcciones con $E08C y se prueban 1.441 ángulos por modo. | El giro libre y el ajuste a la dirección cardinal más próxima son adaptaciones para la cámara 3D. |
 | Proyectiles | 416 posiciones en vuelo libre y 529 posiciones de impacto alrededor del jugador. | Queda contrastar el orden de resolución con múltiples proyectiles simultáneos. |
 | Destrucción | 768 imágenes de 4 tipos por 4 huecos durante 48 imágenes. Se compara si el hueco sigue ocupado, el gráfico de puntos y cuándo se libera. | No se compara cada píxel de la explosión ni la destrucción por granada. |
 | Reaparición | 17.216 imágenes de estrella, control y escudo en 64 fases del reloj. | Se omite la escritura de terreno en $E3AD. |
@@ -81,7 +83,7 @@ Las pruebas de Node cubren el paso 35 a 36 y el reinicio 70 a 1 con cuatro estre
 
 1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Queda ampliar las pruebas a otras semillas, varios objetos consecutivos, mejoras con dos disparos y estados que sobreviven al cambio de fase.
 2. **Partidas completas.** Contrastar una victoria desde el inicio hasta la siguiente fase con los mismos mandos, incluyendo recogidas en movimiento. El port deja el mando en reposo durante los últimos 128 fotogramas tras eliminar la oleada. En la derrota aún congela parte de la simulación.
-3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, sincronización de la demostración y el récord, editor original, entrada y salida de pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
+3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, sincronización de la demostración y el récord, transición del editor a la campaña, entrada y salida de pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
 4. **Segundo jugador.** La opción cooperativa original, sus reglas compartidas y el modo en línea siguen pendientes. La segunda fila del menú abre actualmente la vista 3D.
 
 La cámara libre, la geometría de los enemigos, los controles táctiles, la pantalla completa y los accesos rápidos son adaptaciones intencionadas. Su comportamiento se prueba por separado.

@@ -1,4 +1,6 @@
 /// <reference types="vite/client" />
+import {Construction,blankMap,padKeys} from './construction'
+import {heading,sightOffset,dx,dz} from './aim'
 import {terrainPixels} from './scenery'
 import {makeDemo,demoFrames} from './demo'
 import {makeHud} from './hud'
@@ -21,7 +23,7 @@ const names=['Ladrillo derecho','Ladrillo inferior','Ladrillo izquierdo','Ladril
 type Screen='demo'|'record'|'closing'|'opening'|'stage'|'ending'|'over'|'result'|'title'|'editor'|'play'|'pause'
 type Action=()=>void
 type Target={x:number,y:number,w:number,h:number,action:Action,index?:number}
-let screen:Screen='title', focus=0, level=0, brush=4, cell=84
+let screen:Screen='title', focus=0, level=0
 let w=0,h=0,portrait=false
 let sheets:ReturnType<typeof makeScreens>,ruins:HTMLCanvasElement
 let levels:number[][]=[],original:number[][]=[],images:HTMLCanvasElement[]=[]
@@ -33,7 +35,6 @@ const pixels=field.getContext('2d')!
 let world:ReturnType<typeof explore>|undefined
 let targets:Target[]=[], options:Action[]=[]
 let boardX=0,boardY=0,painting=false,message='',until=0
-const order=[4,9,10,11,12,13,0,1,2,3,5,6,7,8]
 const number=()=>String(world?.game.round??level+1).padStart(2,'0')
 function resize(){
  portrait=innerWidth/innerHeight<1.32
@@ -82,6 +83,7 @@ function goto(next:Screen){
    sceneStart-=4000
    sheets.scores(lastScore,best)
  }
+ if(next==='editor'){cursor=new Construction();pad=0}
  if(next==='ending'&&world){
    endingFrames=world.game.beginEnding()
    record=best
@@ -94,7 +96,7 @@ function goto(next:Screen){
    recordImages=sheets.highScore(best,nes)
    recordFrames=sound.tracks[21].notes.reduce((sum,n)=>sum+n[0],0)
  }
- if(['title','demo','record','closing','opening','ending','over'].includes(next))animation=requestAnimationFrame(animate)
+ if(['editor','title','demo','record','closing','opening','ending','over'].includes(next))animation=requestAnimationFrame(animate)
  pauseOptions=false
  if(next==='pause'){
    sound.pause(true)
@@ -121,19 +123,21 @@ function leave(next:Screen){
 function play(combat=false,retro=false,advance=false){
  sound.clear()
  sound.unlock()
+ const constructed=!advance&&(world?.game.stage.constructed??(screen==='editor'?custom:prepared))
+ if(combat)prepared=false
  const previous=advance?world?.game:undefined
- const round=previous?campaign(previous.round).next:world?.game.round??level+1
+ const round=previous?campaign(previous.round).next:constructed?1:world?.game.round??level+1
  const {map,difficulty}=campaign(round)
  level=map
  world?.stop();world=undefined
  try{
-   world=explore(document.body,levels[level],images,goldenEagle,combat,()=>{
+   world=explore(document.body,constructed?construction:levels[level],images,goldenEagle,combat,()=>{
      if(world?.game.outcome)goto('ending')
      else{
        if(world?.game.combat)sound.motor(world.moving())
        draw()
      }
-   },{rules,wave:waves[difficulty-1],number:difficulty,round},retro,sprite)
+   },{rules,wave:waves[difficulty-1],number:difficulty,round,constructed},retro,sprite)
    if(previous)world.game.inherit(previous)
    if(combat){
      world.game.sound=id=>sound.play(id)
@@ -143,8 +147,40 @@ function play(combat=false,retro=false,advance=false){
  }
  catch(err){console.error(err);goto('title');notify(err instanceof Error && err.message.startsWith('Deja')?'DEJA UNA CASILLA LIBRE':'WEBGL 2 NO DISPONIBLE')}
 }
+let cursor=new Construction(),pad=0
+let custom=true,covered=false,prepared=false,hasMap=false
+let construction=blankMap()
+const editMap=()=>custom?construction:levels[level]
+function paint(id:number){
+ if(cursor.cell===162){
+   if(!custom)return
+   covered=true
+ }
+ editMap()[cursor.cell]=id
+}
+function editTick(){
+ if(cursor.tick(pad))paint(cursor.brush)
+}
+function tapPiece(button:number){
+ if(cursor.tick(button))paint(cursor.brush)
+ cursor.tick(0)
+ draw()
+}
+function restoreMap(){
+ if(custom){construction=blankMap();covered=false}
+ else levels[level]=original[level].slice()
+ draw()
+}
+function finishEditor(){
+ prepared=custom
+ if(custom){hasMap=true;level=0;covered=false;construction[162]=13}
+ goto('title')
+}
 function change(step:number){
- level=(level+step+levels.length)%levels.length
+ const index=((custom?0:level+1)+step+36)%36
+ custom=index===0
+ level=Math.max(0,index-1)
+ cursor=new Construction()
  draw()
 }
 function full(){
@@ -171,10 +207,15 @@ let retroChoice=true,lastScore=0,best=20000,record=20000
 let sceneStart=0,sceneFrame=0,animation=0
 function animate(now:number){
  animation=0
- const frame=Math.max(0,Math.floor((now-sceneStart)*60/1000))
+ const frame=Math.max(screen==='title'&&sceneFrame>=240?240:0,Math.floor((now-sceneStart)*60/1000))
  if(screen==='title'){
    if(frame>=240+640){goto('demo');return}
    if(frame>>2!==sceneFrame>>2||frame<241){sceneFrame=frame;draw()}
+ }else if(screen==='editor'){
+   const redraw=!!pad||((frame^sceneFrame)&16)
+   for(let i=Math.max(sceneFrame,frame-60);i<frame&&pad;i++)editTick()
+   sceneFrame=frame
+   if(redraw)draw()
  }else if(screen==='demo'||screen==='record'){
    if(frame>=(screen==='demo'?demoFrames:recordFrames)){leave('title');return}
    if(frame!==sceneFrame){sceneFrame=frame;draw()}
@@ -229,7 +270,7 @@ function title(){
    targets.push({x:0,y:0,w,h,action:skipIntro})
    return
  }
- options=[()=>selectStage(true),()=>selectStage(false),()=>goto('editor')]
+ options=[()=>selectStage(true),()=>selectStage(false),()=>{custom=true;goto('editor')}]
  options.forEach((action,index)=>targets.push({x:x+52*scale,y:y+(132+16*index)*scale,w:162*scale,h:16*scale,action,index}))
  const left=w-29,top=10
  for(const a of [0,1])for(const b of [0,1]){
@@ -241,10 +282,11 @@ function title(){
 function stage(){
  rect(0,0,w,h,'#747474')
  const x=Math.round(w/2),y=Math.round(h/2)
- c.drawImage(sheets.stageLabel(level+1),x-36,y-4)
+ if(prepared)text('CONSTRUCTION',x,y-4,'#000',8,'center')
+ else c.drawImage(sheets.stageLabel(level+1),x-36,y-4)
  for(const dir of [-1,1]){
    const left=x+dir*62
-   text(dir<0?'<':'>',left,y-4,level===(dir<0?0:34)?'#555':'#000',8,'center')
+   text(dir<0?'<':'>',left,y-4,(dir<0?prepared||(!hasMap&&!level):level===34)?'#555':'#000',8,'center')
    targets.push({x:left-20,y:y-18,w:40,h:36,action:()=>selectNumber(dir)})
  }
  text('START',x,y+41,'#000',8,'center')
@@ -253,7 +295,9 @@ function stage(){
  targets.push({x:x-40,y:y+64,w:80,h:32,action:()=>goto('title')})
 }
 function selectNumber(delta:number){
- level=Math.max(0,Math.min(34,level+delta))
+ const index=Math.max(hasMap?-1:0,Math.min(34,(prepared?-1:level)+delta))
+ prepared=index===-1
+ level=Math.max(0,index)
  draw()
 }
 function curtain(){
@@ -267,37 +311,46 @@ function button(label:string,x:number,y:number,width:number,action:Action){
  targets.push({x,y,w:width,h:18,action})
 }
 function editor(){
- rect(0,0,w,h,dark)
- boardX=Math.round(w/2)-(portrait?104:188)
- boardY=portrait?38:Math.round(h/2)-98
- const x=boardX,y=boardY
- text('NIVEL '+number(),x,y-22,gold)
- button('<',x+74,y-27,22,()=>change(-1))
- button('>',x+100,y-27,22,()=>change(1))
- button('MENÚ',x+151,y-27,57,()=>goto('title'))
- rect(x-3,y-3,214,214,'#766781')
- levels[level].forEach((id,i)=>c.drawImage(images[id],x+i%13*16,y+Math.floor(i/13)*16))
- c.drawImage(eagle,x+96,y+192)
- const cx=x+cell%13*16,cy=y+Math.floor(cell/13)*16
- c.strokeStyle=gold;c.lineWidth=1;c.strokeRect(cx+.5,cy+.5,15,15)
- const tx=portrait?x:x+234,ty=portrait?y+224:y
- text('TERRENO',tx,ty,gold)
- const cols=portrait?7:5
- order.forEach((id,i)=>{
-   const a=tx+i%cols*28,b=ty+16+Math.floor(i/cols)*27
-   rect(a,b,24,24,brush===id?gold:'#483c59')
-   c.drawImage(images[id],a+2,b+2,20,20)
-   targets.push({x:a,y:b,w:24,h:24,action:()=>{brush=id;draw()}})
+ rect(0,0,w,h,'#000')
+ const left=Math.round((w-(portrait?256:400))/2)
+ const top=Math.max(0,Math.round((h-(portrait?424:240))/2))
+ boardX=left+16;boardY=top+16
+ rect(left,top,256,240,'#666')
+ rect(boardX,boardY,208,208,'#000')
+ const {cell,brush}=cursor
+ editMap().forEach((id,i)=>{
+   const x=boardX+i%13*16,y=boardY+Math.floor(i/13)*16
+   if(id===14||id===15)c.drawImage(images[4],0,0,8,8,x+(id===14?8:0),y+8,8,8)
+   else c.drawImage(images[id],x,y)
  })
- const row=ty+(portrait?74:102)
- text(names[brush].toUpperCase(),tx,row,white)
- button('EXPLORAR 3D',tx,row+17,137,play)
- button('RESTAURAR',tx,row+40,137,()=>{levels[level]=original[level].slice();draw()})
- if(!portrait){
-   text('Q/E  PIEZA',tx,row+74,muted)
-   text('ESP  PINTAR',tx,row+87,muted)
-   text('SUPR BORRAR',tx,row+100,muted)
+ if(!custom||!covered)c.drawImage(eagle,boardX+96,boardY+192)
+ if(reduced.matches||(sceneFrame&16))c.drawImage(sprite(0,0),boardX+cell%13*16,boardY+Math.floor(cell/13)*16+1)
+ const tx=left+(portrait?24:262),ty=top+(portrait?249:0)
+ const cols=portrait?7:5,step=portrait?30:28,width=cols*step-4
+ function key(label:string,x:number,y:number,size:number,action:Action){
+   rect(x,y,size,20,'#666')
+   text(label,x+size/2,y+6,'#fff',8,'center')
+   targets.push({x,y,w:size,h:20,action})
  }
+ key('<',tx,ty,24,()=>change(-1))
+ key('>',tx+width-24,ty,24,()=>change(1))
+ text(custom?'CONSTRUCTION':'MAPA '+number(),tx+width/2,ty+6,gold,portrait?8:6,'center')
+ for(let id=0;id<14;id++){
+   const x=tx+id%cols*step,y=ty+28+Math.floor(id/cols)*step
+   rect(x,y,step-4,step-4,brush===id?gold:'#666')
+   rect(x+2,y+2,step-8,step-8,'#000')
+   c.drawImage(images[id],x+4,y+4,step-12,step-12)
+   targets.push({x,y,w:step-4,h:step-4,action:()=>{cursor.brush=id;cursor.placed=false;draw()}})
+ }
+ const row=ty+30+Math.ceil(14/cols)*step
+ text(names[brush].toUpperCase(),tx+width/2,row,'#fff',portrait?8:7,'center')
+ const half=width/2-2
+ key('A  +',tx,row+16,half,()=>tapPiece(1))
+ key('B  -',tx+half+4,row+16,half,()=>tapPiece(2))
+ key('START',tx,row+41,half,finishEditor)
+ key('VER 3D',tx+half+4,row+41,half,()=>play())
+ key('RESTAURAR',tx,row+66,width,restoreMap)
+ if(!portrait)text('A/B PIEZA',tx+width/2,row+102,muted,8,'center')
 }
 const touch=navigator.maxTouchPoints>0
 let mouseMode=matchMedia('(pointer:fine)').matches
@@ -381,14 +434,19 @@ function hud(){
    if(game.pickup)rect(11+game.pickup.x*4,11+game.pickup.z*4,4,4,'#ff85ed')
    for(const b of game.bots)rect(12+b.x*4,12+b.z*4,3,3,'#ff4242')
    rect(12+p.x*4,12+p.z*4,3,3,'#55ffdd')
-   rect(12+p.x*4-Math.sin(p.yaw)*4,12+p.z*4-Math.cos(p.yaw)*4,2,2,white)
+   const direction=heading(p.yaw)
+   rect(12+p.x*4+dx[direction]*4,12+p.z*4+dz[direction]*4,2,2,white)
    rect(72,10,128,34,'#100e21ce')
    text('VIDAS '+game.lives+' '+game.score,78,16,game.shield>0?'#64ffe2':gold)
    text('ENEMIGOS '+(game.reserve+game.bots.length),78,30)
-   for(const d of [-9,4]){
-     rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
+   const aim=Math.round(cx+sightOffset(p.yaw,h))
+   if(aim<10||aim>w-10)text(aim<10?'<':'>',aim<10?10:w-10,cy-5,gold,10,'center')
+   else{
+     for(const d of [-9,4]){
+       rect(aim+d,cy,6,2,white);rect(aim,cy+d,2,6,white)
+     }
+     rect(aim,cy,2,2,gold)
    }
-   rect(cx,cy,2,2,gold)
    if(game.recovery){
      rect(0,0,w,h,'#0009')
      if(game.star)c.drawImage(sprite(game.star,3),cx-16,cy-16,32,32)
@@ -462,7 +520,7 @@ function draw(){
    rect(0,0,w,h,'#100e21dc')
    const x=Math.round(w/2)-74,y=Math.round(h/2)-77
    text('PAUSA',w/2,y,gold,16,'center')
-   menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>leave('editor')],
+   menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>{custom=!!world?.game.stage.constructed;leave('editor')}],
      [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],
      [sound.muted?'SONIDO  OFF':'SONIDO  ON',()=>{sound.toggle();draw()}],['MENÚ PRINCIPAL',()=>leave('title')]])
    text(world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD MOVER · RATÓN GIRAR',w/2,y+133,muted,8,'center')
@@ -485,9 +543,11 @@ function pointer(e:PointerEvent){
    if(hit.index!==undefined && focus!==hit.index){focus=hit.index;if(screen==='title')sceneStart=performance.now()-4000;draw()}
    if(e.type==='pointerdown')hit.action()
  }else if(screen==='editor' && x>=boardX&&x<boardX+208&&y>=boardY&&y<boardY+208){
-   cell=Math.floor((y-boardY)/16)*13+Math.floor((x-boardX)/16)
    if(e.type==='pointerdown')painting=true
-   if(cell!==162&&painting&&e.buttons)levels[level][cell]=e.buttons&2?13:brush
+   if(!painting)return
+   cursor.cell=Math.floor((y-boardY)/16)*13+Math.floor((x-boardX)/16)
+   cursor.placed=false
+   if(e.buttons)paint(e.buttons&2?13:cursor.brush)
    draw()
  }
 }
@@ -516,7 +576,7 @@ window.onkeydown=e=>{
  }
  if(k==='Escape'||k==='KeyP'){
    if(screen==='result')leave('title')
-   else if(screen==='editor')goto('title')
+   else if(screen==='editor'){prepared=false;goto('title')}
    else if(screen==='play')goto('pause')
    else if(screen==='pause')goto('play')
    return
@@ -531,19 +591,32 @@ window.onkeydown=e=>{
 
    if(!e.repeat&&(k==='Enter'||k==='Space'))options[focus]()
  }else if(screen==='editor'){
-   const step:Record<string,number>={ArrowDown:13,ArrowUp:-13,ArrowLeft:-1,ArrowRight:1}
-   cell=(cell+(step[k]??0)+169)%169
-   if(k==='KeyQ'||k==='KeyE')brush=order[(order.indexOf(brush)+(k==='KeyQ'?13:1))%14]
-   if(cell!==162&&k==='Space')levels[level][cell]=brush
-   if(cell!==162&&(k==='Delete'||k==='Backspace'))levels[level][cell]=13
-   if(k==='KeyR'&&e.shiftKey)levels[level]=original[level].slice()
+   if(e.repeat)return
+   if(padKeys[k]){
+     pad|=padKeys[k]
+     editTick()
+   }
+   if(k==='KeyQ'||k==='KeyE'){
+     cursor.brush=(cursor.brush+(k==='KeyE'?1:13))%14
+     cursor.placed=false
+   }
+   if(k==='Space')paint(cursor.brush)
+   if(k==='Delete'||k==='Backspace')paint(13)
+   if(k==='KeyR'&&e.shiftKey)restoreMap()
    if(k==='PageDown'||k==='PageUp')change(k==='PageUp'?-1:1)
-   if(k==='Enter')play()
+   if(k==='Enter')finishEditor()
  }
  if(screen!=='play')draw()
 }
+window.onkeyup=e=>{
+ if(screen==='editor'&&padKeys[e.code]){
+   pad&=~padKeys[e.code]
+   cursor.previous&=pad
+   if(!(pad&240))cursor.repeated=0
+ }
+}
 window.onresize=resize
-window.onblur=()=>{if(screen==='play')goto('pause')}
+window.onblur=()=>{pad=cursor.previous=cursor.repeated=0;if(screen==='play')goto('pause')}
 document.onfullscreenchange=resize
 async function loadData(){
  const pages=import.meta.env.MODE==='pages'

@@ -559,3 +559,43 @@ for events,duration in [
     mixes.append(ticks)
 subprocess.run(['node','--experimental-strip-types','verify-channels.mjs'],
                input=json.dumps(mixes),text=True,check=True)
+
+# Compare the construction loop with synthetic controller input at $C0EA.
+cpu=MPU()
+ram=cpu.memory
+ram[0xc000:]=rom[16:16400]
+ram[0xd8f6]=0x60
+ram[0x2002]=128
+ram[5],ram[14]=28,4
+def until_pc(address):
+    for _ in range(100000):
+        if cpu.pc==address:
+            return
+        cpu.step()
+    raise RuntimeError(hex(cpu.pc))
+
+cpu.pc=0xc0ae
+until_pc(0xc0ea)
+initial=[ram[0x442+y*32+x] for y in range(26) for x in range(26)]
+buttons=[0,64,0,16,0,128,0,32,0]+[1,0]*16+[2,0]*16+[129]*89+[34]*93+[64]*91+[16]*92+[0,240,0,48,0,3]
+ticks=[]
+previous=0
+for frame,pad_input in enumerate(buttons,1):
+    ram[6],ram[8]=pad_input,pad_input&~previous
+    previous=pad_input
+    ram[11:15]=[frame&255,0,0,4]
+    cpu.step()
+    until_pc(0xc0ea)
+    x,y=ram[144],ram[152]
+    addr=0x400+(y//8-1)*32+x//8-1
+    tile=[ram[addr+k] for k in (0,1,32,33)] if pad_input&3 else []
+    ticks.append([pad_input,x,y,ram[0x5c],tile,ram[512:512+ram[13]]])
+directions=[]
+for d in range(4):
+    cpu.x=0
+    ram[0xcc],ram[0x90],ram[0x98],ram[0xa0]=0,120,120,128+d
+    cpu.pc=0xe08c
+    until_pc(0xe0d7)
+    directions.append([(ram[0xb8]-120)//8,(ram[0xc2]-120)//8])
+subprocess.run(['node','--experimental-strip-types','verify-editor.mjs',sys.argv[1]],
+               input=json.dumps([initial,ticks,directions]),text=True,check=True)

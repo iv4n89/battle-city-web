@@ -414,3 +414,50 @@ test('cada aparición despeja solo su propia casilla de hielo',()=>{
  m.spawnNext()
  assert.equal(m.ice.size,0)
 })
+
+test('el disparo sigue la dirección cardinal más cercana con cualquier giro de cámara',()=>{
+ const game=new Match(empty(),stage)
+ for(const free of [false,true]){
+   game.freeDrive=free
+   for(let degrees=-720;degrees<=720;degrees++){
+     game.player.yaw=degrees*Math.PI/180
+     game.fire(game.player,false)
+     const {dx,dz}=game.shots.pop()
+     assert.equal(Math.abs(dx)+Math.abs(dz),1)
+     assert.ok(dx===0||dz===0)
+     assert.ok(-dx*Math.sin(game.player.yaw)-dz*Math.cos(game.player.yaw)>=Math.SQRT1_2-1e-10)
+   }
+ }
+})
+
+test('CONSTRUCTION respeta la defensa editada y restaura el águila',async()=>{
+ const {blankMap}=await import('./construction.ts')
+ const custom={...stage,constructed:true}
+ const map=blankMap()
+ const fresh=new Match(map,custom)
+ assert.deepEqual([...fresh.walls.keys()].sort(),[...new Match(empty(),stage).walls.keys()].sort())
+ map[149]=13
+ map[162]=9
+ const edited=new Match(map,custom)
+ assert.equal(edited.walls.size,6)
+ assert.equal(edited.terrain[162],13)
+ assert.equal(map[162],9)
+})
+
+test('el editor mantiene los límites, la repetición y el ciclo de piezas',async()=>{
+ const {Construction}=await import('./construction.ts')
+ const cursor=new Construction()
+ cursor.tick(64)
+ assert.equal(cursor.cell,0)
+ for(let i=0;i<19;i++)cursor.tick(128)
+ assert.equal(cursor.cell,2)
+ cursor.tick(0)
+ cursor.tick(2)
+ assert.equal(cursor.brush,0)
+ cursor.tick(0)
+ cursor.tick(2)
+ assert.equal(cursor.brush,13)
+ cursor.tick(0)
+ cursor.tick(1)
+ assert.equal(cursor.brush,0)
+})

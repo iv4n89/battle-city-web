@@ -1,3 +1,4 @@
+import {fieldOfView} from './aim'
 import {CartridgeRandom} from './random'
 import {tankGeometry} from './tanks'
 import {blastFrame,large} from './effects'
@@ -9,7 +10,7 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
  const combat=game.combat
  const scene=new T.Scene()
  scene.background=new T.Color(0x000000)
- const camera=new T.PerspectiveCamera(76,1,.025,30)
+ const camera=new T.PerspectiveCamera(fieldOfView,1,.025,30)
  const cube=new T.BoxGeometry()
  const textures=images.map((image,i)=>{
    const tex=new T.CanvasTexture(image)

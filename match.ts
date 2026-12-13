@@ -1,9 +1,10 @@
+import {heading,dx as shotX,dz as shotZ} from './aim.ts'
 import {CartridgeRandom} from './random.ts'
 import type {Blast} from './effects.ts'
 import {advance} from './ai.ts'
 export type Point={x:number,z:number}
 export type Rules={runs?:number[][],directions:number[],columns:number[],points:number[],carriers:number[],drops:number[],colors:number[],palettes:number[]}
-export type Stage={rules:Rules,wave:number[],number:number,round?:number}
+export type Stage={rules:Rules,wave:number[],number:number,round?:number,constructed?:boolean}
 export type Bot=Point & {yaw:number,state:number,slot:number,tread:number,code:number,hp:number,carrier:boolean,birth:number}
 type Shot=Point & {slot?:number,dx:number,dz:number,hostile:boolean,speed:number,owner:Point,fresh?:boolean,strong?:boolean}
 export const index=(x:number,z:number)=>Math.floor(z*2)*26+Math.floor(x*2)
@@ -209,6 +210,9 @@ export class Match {
    this.combat=combat
    level.forEach((id,i)=>{
      if(id===12)this.ice.add(i)
+     if(id===14||id===15){
+       this.walls.set((Math.floor(i/13)*2+1)*26+i%13*2+Number(id===14),4)
+     }
      if(id>10)return
      for(let j=0;j<4;j++){
        const a=j%2,b=j>>1
@@ -220,8 +224,11 @@ export class Match {
      this.clearCell(4,12)
      // $CAF5 rewrites six columns across four rows, including the empty
      // perimeter around the brick enclosure.
-     for(const z of [11,12])for(const x of [5,6,7])this.clearCell(x,z)
-     this.protect(4)
+     if(stage.constructed)this.clearCell(6,12)
+     else{
+       for(const z of [11,12])for(const x of [5,6,7])this.clearCell(x,z)
+       this.protect(4)
+     }
      this.reserve=stage.wave.length
      this.spawnNext()
    }else{
@@ -400,10 +407,9 @@ export class Match {
  fire(p:Point & {yaw:number},hostile:boolean){
    const speed=(hostile?(p as Bot).code===192:this.power>0)?15:7.5
    if(!hostile)this.sound(15)
-   const axis=(v:number)=>this.freeDrive&&!hostile?v:Math.round(v)
-   const dx=axis(-Math.sin(p.yaw)),dz=axis(-Math.cos(p.yaw))
-   // $E08C places the projectile eight pixels forward. Free camera angles
-   // need continuous checks from the center to avoid skipping corners.
+   const direction=heading(p.yaw)
+   const dx=shotX[direction],dz=shotZ[direction]
+   // The smaller 3D collision radius needs checks starting at the center.
    const offset=this.freeDrive&&!hostile?0:.5
    const slot=hostile?(p as Bot).slot:0
    // $E13E copies the older shot (including its impact) to slot 8.
@@ -411,7 +417,7 @@ export class Match {
      for(const a of [0xb8,0xc2,0xcc,0xd6])this.scratch[a+8]=this.scratch[a]
      for(const s of this.shots)if(s.slot===0)s.slot=8
    }
-   this.scratch[0xcc+slot]=0x40|(Math.round(p.yaw*2/Math.PI)&3)
+   this.scratch[0xcc+slot]=0x40|direction
    this.scratch[0xb8+slot]=Math.round((p.x+dx*offset)*16)+16
    this.scratch[0xc2+slot]=Math.round((p.z+dz*offset)*16)+16
    this.scratch[0xd6+slot]=!hostile&&this.power===3?3:Number(speed===15)
@@ -712,7 +718,7 @@ export class Match {
        const before=this.sparks.length
        return this.outcome||!check||!this.hitTerrain(s)||impact(s,before)
      }
-     // Free camera shots use substeps because their angles are continuous.
+     // Substeps keep 3D shots from skipping thin walls.
      const speed=s.fresh?0:s.speed
      s.fresh=false
      const steps=Math.max(1,Math.ceil(speed*dt/.08))
