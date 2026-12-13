@@ -100,6 +100,8 @@ El verificador compara el motor con el programa de NES en 529 posiciones alreded
 
 Para la reaparición se comparan 269 imágenes por cada una de las 64 fases posibles del reloj, desde el impacto hasta que vence la protección. Se comprueba cuándo aparece la estrella, cuándo se recupera el control y cuándo termina el escudo. Se omite la escritura de los bloques del punto de aparición en $E3AD.
 
+En las partidas 3D, el minimapa muestra el tablero clásico en directo a 104 × 104 píxeles. Mantiene el norte arriba y el tanque indica la dirección de disparo. Los dos dibujos comparten el estado de la misma partida.
+
 ## Enemigos en primera persona
 
 Cada uno de los cuatro modelos se genera a partir del patrón frontal de 16 × 16 y sus dos fases de oruga. Cada píxel opaco determina una columna. Se conservan el contorno cenital, los colores superiores, el giro del enemigo y los cambios de paleta. La altura, el relieve y los detalles laterales son adaptaciones para la cámara 3D. Las mallas se reutilizan por tipo, paleta y fase.

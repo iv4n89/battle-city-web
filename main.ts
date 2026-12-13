@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import {Construction,blankMap,padKeys} from './construction'
-import {heading,sightOffset,dx,dz} from './aim'
+import {sightOffset} from './aim'
 import {terrainPixels} from './scenery'
 import {makeDemo,demoFrames} from './demo'
 import {makeHud} from './hud'
@@ -417,8 +417,10 @@ function hud(){
  function disc(x:number,y:number,r:number,color:string){
    c.fillStyle=color;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()
  }
- if(world.retro){
+ // Both views draw the same live board, without advancing the simulation.
+ if(world.retro||game.combat)
    classic(pixels,game,game.terrain,images,game.outcome==='BASE DESTRUIDA'?ruins:eagle,sprite)
+ if(world.retro){
    const kind=screen==='pause'?'pause':screen==='ending'&&game.outcome!=='VICTORIA'?'ending':undefined
    const frame=classicHud(field,game.reserve,game.lives,game.round,kind,sceneFrame+(kind==='pause'?game.frame:0))
    const available=h-(portrait&&touch?114:0)
@@ -428,17 +430,14 @@ function hud(){
    c.drawImage(frame,Math.round((w-width)/2),Math.round((available-height)/2),width,height)
  }else if(game.combat){
    const {player:p}=game
-   rect(10,10,58,58,'#100e21ce')
-   for(const [id,tile] of game.walls)rect(13+id%26*2,13+Math.floor(id/26)*2,2,2,tile===4?'#935046':tile===10?'#467abb':'#afacbc')
-   rect(37,61,4,4,gold)
-   if(game.pickup)rect(11+game.pickup.x*4,11+game.pickup.z*4,4,4,'#ff85ed')
-   for(const b of game.bots)rect(12+b.x*4,12+b.z*4,3,3,'#ff4242')
-   rect(12+p.x*4,12+p.z*4,3,3,'#55ffdd')
-   const direction=heading(p.yaw)
-   rect(12+p.x*4+dx[direction]*4,12+p.z*4+dz[direction]*4,2,2,white)
-   rect(72,10,128,34,'#100e21ce')
-   text('VIDAS '+game.lives+' '+game.score,78,16,game.shield>0?'#64ffe2':gold)
-   text('ENEMIGOS '+(game.reserve+game.bots.length),78,30)
+   // Exactly half resolution keeps every 8×8 tile on a 4×4 pixel grid.
+   const size=field.width/2
+   rect(8,8,size+6,size+6,'#666')
+   c.drawImage(field,11,11,size,size)
+   const stats=size+18
+   rect(stats,8,124,34,'#100e21ce')
+   text('VIDAS '+game.lives+' '+game.score,stats+6,14,game.shield>0?'#64ffe2':gold)
+   text('ENEMIGOS '+(game.reserve+game.bots.length),stats+6,28)
    const aim=Math.round(cx+sightOffset(p.yaw,h))
    if(aim<10||aim>w-10)text(aim<10?'<':'>',aim<10?10:w-10,cy-5,gold,10,'center')
    else{
