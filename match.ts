@@ -66,8 +66,6 @@ export class Match extends Pilot {
  outcome=''
  spawn=0
  // Motion faces along the grid, even when the camera turns on ice.
- viewYaw?:number
- get aimYaw(){return this.viewYaw??this.player.yaw}
  combat:boolean
  stage:Stage
  terrain:number[]
@@ -445,7 +443,7 @@ export class Match extends Pilot {
    const pilot=this.second&&p===this.second.player?this.second:this
    const speed=(hostile?(p as Bot).code===192:pilot.power>0)?15:7.5
    if(!hostile)this.sound(15)
-   const direction=heading(p===this.player?this.aimYaw:p.yaw)
+   const direction=heading(p.yaw)
    const dx=shotX[direction],dz=shotZ[direction]
    const offset=.5 // $E08C places shots eight pixels ahead.
    const slot=hostile?(p as Bot).slot:pilot.slot
@@ -661,7 +659,6 @@ export class Match extends Pilot {
            p.recovery=0
          }else{
            Object.assign(p.player,{x:p.spawnX,z:12.5,yaw:0})
-           if(this.viewYaw!==undefined)this.viewYaw=0
            p.stun=0
            p.playerState=0xa0
            this.scratch[4]=0

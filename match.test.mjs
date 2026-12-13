@@ -416,18 +416,15 @@ test('cada aparición despeja solo su propia casilla de hielo',()=>{
  assert.equal(m.ice.size,0)
 })
 
-test('el disparo sigue la dirección cardinal más cercana con cualquier giro de cámara',()=>{
- const game=new Match(empty(),stage)
- for(const camera of [false,true]){
-   for(let degrees=-720;degrees<=720;degrees++){
-     const yaw=degrees*Math.PI/180
-     game.player.yaw=camera?0:yaw
-     game.viewYaw=camera?yaw:undefined
-     game.fire(game.player,false)
-     const {dx,dz}=game.shots.pop()
-     assert.equal(Math.abs(dx)+Math.abs(dz),1)
-     assert.ok(dx===0||dz===0)
-     assert.ok(-dx*Math.sin(yaw)-dz*Math.cos(yaw)>=Math.SQRT1_2-1e-10)
+test('el disparo sigue al tanque con independencia de la orientación anterior',()=>{
+ for(const previous of [0,Math.PI/2,Math.PI,-Math.PI/2]){
+   for(const [x,z] of [[0,-1],[-1,0],[0,1],[1,0]]){
+     const g=new Match(empty(),stage)
+     Object.assign(g.player,{x:6.5,z:6.5,yaw:previous})
+     g.classicTick(drivePad(x,z)|1,true)
+     assert.deepEqual([g.shots[0].dx,g.shots[0].dz],[x,z])
+     assert.equal(g.player.x,6.5+x/16)
+     assert.equal(g.player.z,6.5+z/16)
    }
  }
 })
@@ -464,48 +461,34 @@ test('el editor mantiene los límites, la repetición y el ciclo de piezas',asyn
  assert.equal(cursor.brush,0)
 })
 
-test('WASD y el disco usan un solo eje relativo a la cámara',()=>{
- const inputs=[[0,-1],[-1,0],[0,1],[1,0]]
- for(let i=0;i<4;i++){
-   for(const offset of [-.78,0,.78]){
-     const yaw=i*Math.PI/2+offset
-     for(const [j,[x,z]] of inputs.entries()){
-       assert.equal(drivePad(x,z,yaw),[16,64,32,128][(i+j)%4])
-     }
-     assert.equal(drivePad(.1,-.1,yaw),0)
-     assert.equal(drivePad(.9,.9,yaw),drivePad(1,0,yaw))
-   }
- }
+test('las teclas siempre corresponden a los mismos ejes del mapa',()=>{
+ assert.deepEqual([[0,-1],[-1,0],[0,1],[1,0],[0,0],[1,1],[-1,-1]].map(([x,z])=>drivePad(x,z)),[16,64,32,128,0,128,64])
 })
 
-test('en 3D girar al deslizarse no desvía el tanque ni el disparo',()=>{
+test('el hielo conserva la dirección del tanque y del disparo durante el deslizamiento',()=>{
  const level=empty()
  level[147]=12
  const g=new Match(level,stage)
  g.player.z=11.5
- g.viewYaw=0
- g.classicTick(drivePad(0,-1,g.viewYaw),true)
- g.viewYaw=Math.PI/2
+ g.classicTick(drivePad(0,-1),true)
  g.classicTick(0,true)
- g.classicTick(1,true)
+ g.classicTick(drivePad(-1,0)|1,true)
  assert.equal(g.player.x,4.5)
  assert.equal(g.player.z,11.375)
- assert.equal(g.shots[0].x,4)
- assert.equal(g.shots[0].z,g.player.z)
- assert.equal(g.shots[0].dx,-1)
+ assert.equal(g.shots[0].x,g.player.x)
+ assert.equal(g.shots[0].z,g.player.z-.5)
+ assert.equal(g.shots[0].dz,-1)
 })
 
 test('el tanque 3D avanza 45 píxeles por segundo y queda bloqueado por media casilla',()=>{
  const level=empty()
  level[9*13+4]=5
  const g=new Match(level,stage)
- g.viewYaw=.4
- const forward=drivePad(0,-1,g.viewYaw)
+ const forward=drivePad(0,-1)
  for(let i=0;i<60;i++)g.classicTick(forward,true)
  assert.equal(g.player.z,10.5)
  assert.equal(g.player.x,4.5)
  const clear=new Match(empty(),stage)
- clear.viewYaw=.4
  for(let i=0;i<60;i++)clear.classicTick(forward,true)
  assert.equal(clear.player.z,12.5-45/16)
 })
@@ -575,15 +558,20 @@ test('los enemigos reparten la persecución entre los tanques vivos',()=>{
  }
 })
 
-test('en primera persona el eje lateral solo gira, incluso al retroceder',async()=>{
- const {tankDrive}=await import('./aim.ts')
- for(let i=-720;i<=720;i++){
-   for(const turn of [-1,0,1]){
-     const yaw=i*Math.PI/180
-     const {angle,pad}=tankDrive(yaw,turn,0,1/60)
-     assert.equal(pad,0)
-     assert.equal(Math.sign(yaw-angle),turn)
-     for(const z of [-1,1])assert.equal(tankDrive(yaw,turn,z,1/60).pad,drivePad(0,z,angle))
+test('cada cruceta tiene cuatro botones independientes sin invadir el disparo',async()=>{
+ const {touchLayout}=await import('./aim.ts')
+ for(const [w,h] of [[288,444],[288,624],[410,270],[584,270]]){
+   for(const duo of [false,true]){
+     for(const second of duo?[false,true]:[false]){
+       const {buttons,step,fx,fy}=touchLayout(w,h,w<h,duo,second)
+       assert.deepEqual(buttons.map(b=>drivePad(b.x,b.z)),[16,64,32,128])
+       for(const {cx,cy} of buttons){
+         assert.ok(cx>=step/2&&cx<=w-step/2&&cy>=step/2&&cy<=h-step/2)
+         const gap=(n)=>Math.max(0,Math.abs(n)-step/2)
+         assert.ok(Math.hypot(gap(cx-fx),gap(cy-fy))>=(duo?26:35))
+         if(duo)assert.equal(cx>w/2,second)
+       }
+     }
    }
  }
 })

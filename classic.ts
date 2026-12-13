@@ -50,7 +50,7 @@ export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],ima
    draw(bot.x,bot.z,code,pal)
  }
  for(const pilot of game.pilots){
-   const p=pilot.player,yaw=pilot.slot?p.yaw:game.aimYaw
+   const p=pilot.player,yaw=p.yaw
    if(pilot.star)draw(p.x,p.z,pilot.star,3)
    if(pilot.active&&!(pilot.stun&&(f&8)))
      draw(p.x,p.z,pilot.power*32+(Math.round(yaw*2/Math.PI)&3)*8+pilot.tread,pilot.slot)

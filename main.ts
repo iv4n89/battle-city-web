@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import {connectRoom} from './online'
 import {Construction,blankMap,padKeys} from './construction'
-import {sightOffset} from './aim'
+import {touchLayout} from './aim'
 import {terrainPixels} from './scenery'
 import {makeDemo,demoFrames} from './demo'
 import {makeHud} from './hud'
@@ -117,10 +117,8 @@ function goto(next:Screen,remote=false){
    animation=requestAnimationFrame(animateTally)
    sound.clear()
  }
- if(next!=='play'&&next!=='opening'&&document.pointerLockElement===canvas)document.exitPointerLock()
  screen=next;focus=0;message='';painting=false
  fingers.clear()
- if(next==='play'||next==='opening')captureMouse()
  world?.pause(next!=='play')
  draw()
 }
@@ -443,87 +441,45 @@ function editor(){
  if(!portrait)text('A/B PIEZA',tx+width/2,row+102,muted,8,'center')
 }
 const touch=navigator.maxTouchPoints>0
-let mouseMode=matchMedia('(pointer:fine)').matches
-let requesting=false
-function captureMouse(){
- if(!mouseMode||!world||world.retro||requesting||document.pointerLockElement||
-    !canvas.requestPointerLock||!navigator.userActivation?.isActive)return
- requesting=true
- try{
-   canvas.requestPointerLock()?.catch(()=>{requesting=false})
- }catch{requesting=false}
+type Finger={second:boolean,fire:boolean,x:number,z:number}
+const fingers=new Map<number,Finger>()
+function syncPad(second:boolean){
+ if(!world)return
+ const pad=second?world.input2:world.input
+ pad.x=pad.z=0
+ pad.fire=false
+ for(const finger of fingers.values()){
+   if(finger.second!==second)continue
+   if(finger.fire)pad.fire=true
+   else if(finger.x||finger.z){pad.x=finger.x;pad.z=finger.z}
+ }
 }
-document.addEventListener('pointerlockerror',()=>{requesting=false})
-document.addEventListener('pointerlockchange',()=>{
- requesting=false
- if(document.pointerLockElement===canvas){
-   if(screen!=='play'&&screen!=='opening')document.exitPointerLock()
- }else if(screen==='play'&&world&&!world.retro)goto('pause')
-})
-document.addEventListener('mousemove',e=>{
- if(screen==='play'&&world&&!world.retro&&world.game.active)
-   world.game.viewYaw=world.game.aimYaw-e.movementX*.003
-})
-function duoControls(second:boolean){
- const side=(n:number)=>second?w-n:n
- return {x:side(portrait?40:48),y:h-56,fx:side(portrait?108:48),fy:portrait?h-56:h-143}
-}
-const fingers=new Map<number,{second?:boolean,kind:'move'|'aim'|'fire',last:number}>()
 function control(e:PointerEvent,x:number,y:number){
  if(!world)return
- const {game,input}=world
- if(game.second&&!room&&e.pointerType!=='mouse'){
-   if(e.type==='pointerdown'){
-     const second=x>w/2
-     const pos=duoControls(second)
-     const fire=Math.hypot(x-pos.fx,y-pos.fy)<32
-     if(!fire&&Math.hypot(x-pos.x,y-pos.y)>48)return
-     canvas.setPointerCapture(e.pointerId)
-     fingers.set(e.pointerId,{second,kind:fire?'fire':'move',last:0})
-   }
-   const finger=fingers.get(e.pointerId)
-   if(!finger)return
-   const pad=finger.second?world.input2:input
-   const pos=duoControls(!!finger.second)
-   if(finger.kind==='move'){
-     const dx=x-pos.x,dy=y-pos.y,d=Math.max(26,Math.hypot(dx,dy))
-     pad.x=dx/d;pad.z=dy/d
-   }else if(e.type==='pointerdown')pad.fire=pad.tap=true
-   return
- }
- if(e.pointerType==='mouse'&&!world.retro){
-   if(e.type==='pointerdown'&&e.button===0){
-     captureMouse()
-     if(game.active)input.tap=input.fire=true
-   }
-   return
- }
- if(e.type==='pointerdown'){
-   canvas.setPointerCapture(e.pointerId)
-   const kind=e.pointerType==='mouse'?'aim':x<105&&y>h-110?'move':
-     game.combat&&Math.hypot(x-w+49,y-h+54)<36?'fire':'aim'
-   fingers.set(e.pointerId,{kind,last:e.clientX})
-   if(kind==='fire'||(e.pointerType==='mouse'&&e.button===0))input.tap=input.fire=true
- }
+ const {game}=world
+ const duo=!!game.second&&!room
+ const mouse=e.pointerType==='mouse'
  const finger=fingers.get(e.pointerId)
- if(!finger)return
- if(finger.kind==='move'){
-   const dx=x-56,dz=y-h+58,scale=Math.max(29,Math.hypot(dx,dz))
-   input.x=dx/scale;input.z=dz/scale
- }else if(finger.kind==='aim'&&!world.retro&&game.active){
-   game.viewYaw=game.aimYaw-(e.clientX-finger.last)*3.6/innerWidth
-   finger.last=e.clientX
- }
+ const second=finger?.second??(duo&&!mouse&&x>w/2)
+ const {buttons,step,fx,fy}=touchLayout(w,h,portrait,duo,second)
+ const button=buttons.find(b=>Math.abs(x-b.cx)<=step/2&&Math.abs(y-b.cy)<=step/2)
+ if(e.type==='pointerdown'){
+   const fire=game.combat&&(mouse?e.button===0:Math.hypot(x-fx,y-fy)<(duo?26:35))
+   if(!fire&&(mouse||!button))return
+   canvas.setPointerCapture(e.pointerId)
+   fingers.set(e.pointerId,{second,fire,x:button?.x??0,z:button?.z??0})
+   if(fire)(second?world.input2:world.input).tap=true
+ }else if(finger&&!finger.fire){
+   finger.x=button?.x??0;finger.z=button?.z??0
+ }else return
+ syncPad(second)
 }
 function release(e:PointerEvent){
  painting=false
  const finger=fingers.get(e.pointerId)
- const kind=finger?.kind
+ if(!finger)return
  fingers.delete(e.pointerId)
- if(!world)return
- const pad=finger?.second?world.input2:world.input
- if(kind==='move')pad.x=pad.z=0
- if(kind==='fire'||e.pointerType==='mouse')pad.fire=false
+ syncPad(finger.second)
 }
 function hud(){
  if(!world)return
@@ -538,8 +494,8 @@ function hud(){
  if(world.retro){
    const kind=screen==='pause'?'pause':screen==='ending'&&game.outcome!=='VICTORIA'?'ending':undefined
    const frame=classicHud(field,game.reserve,game.lives,game.round,kind,sceneFrame+(kind==='pause'?game.frame:0),game.second?.lives)
-   const available=h-(portrait&&touch?114:0)
-   const scale=Math.min(available/240,(w-(portrait?0:touch?190:104))/256)
+   const available=h-(portrait&&touch?122:0)
+   const scale=Math.min(available/240,(w-(portrait?0:touch?(w<480?204:226):104))/256)
    const width=Math.round(256*scale),height=Math.round(240*scale)
    rect(0,0,w,h,'#666')
    c.drawImage(frame,Math.round((w-width)/2),Math.round((available-height)/2),width,height)
@@ -553,44 +509,48 @@ function hud(){
    rect(stats,8,124,34,'#100e21ce')
    text('VIDAS '+game.lives+' '+game.score,stats+6,14,game.shield>0?'#64ffe2':gold)
    text('ENEMIGOS '+(game.reserve+game.bots.length),stats+6,28)
-   const aim=Math.round(cx+sightOffset(game.aimYaw,h))
-   if(aim<10||aim>w-10)text(aim<10?'<':'>',aim<10?10:w-10,cy-5,gold,10,'center')
-   else{
-     for(const d of [-9,4]){
-       rect(aim+d,cy,6,2,white);rect(aim,cy+d,2,6,white)
-     }
-     rect(aim,cy,2,2,gold)
+   for(const d of [-9,4]){
+     rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
    }
+   rect(cx,cy,2,2,gold)
    if(game.recovery){
      rect(0,0,w,h,'#0009')
      if(game.star)c.drawImage(sprite(game.star,3),cx-16,cy-16,32,32)
    }
    if(game.shield>0){
-     rect(cx-84,h-79,168,18,'#100e21bd')
-     text(game.lives===3?'DEFIENDE LA BASE':'ESCUDO ACTIVO',cx,h-74,'#63ffde',8,'center')
+     const top=touch&&w<410?h-144:h-79
+     rect(cx-84,top,168,18,'#100e21bd')
+     text(game.lives===3?'DEFIENDE LA BASE':'ESCUDO ACTIVO',cx,top+5,'#63ffde',8,'center')
    }
    if(game.lives<3&&game.shield>2.65)rect(0,0,w,h,'#ff442231')
  }
  if(touch&&screen==='play'){
-   if(game.second&&!room){
-     for(const second of [false,true]){
-       const {x,y,fx,fy}=duoControls(second)
-       const pad=second?world.input2:input,color=second?'#80d329':gold
-       disc(x,y,34,'#100e2188')
-       disc(x+pad.x*21,y+pad.z*21,14,color)
-       disc(fx,fy,26,dark)
-       disc(fx,fy,22,pad.fire?white:color)
-       text(second?'II':'I',fx,fy-5,dark,10,'center')
+   const duo=!!game.second&&!room
+   for(const second of duo?[false,true]:[false]){
+     const pad=second?world.input2:input,color=second?'#80d329':gold
+     const {buttons,step,fx,fy}=touchLayout(w,h,portrait,duo,second)
+     for(const {cx,cy,x,z} of buttons){
+       const pressed=pad.x===x&&pad.z===z
+       const r=step/2-1
+       rect(cx-r,cy-r,r*2,r*2,'#090911')
+       rect(cx-r+2,cy-r+2,r*2-4,r*2-4,pressed?color:'#353446')
+       if(!pressed)rect(cx-r+2,cy-r+2,r*2-4,2,'#65647a')
+       const ink=pressed?dark:duo?color:white
+       for(let i=0;i<5;i++){
+         const offset=8-i*2
+         if(x)rect(cx+x*offset-1,cy-i*2-1,2,4*i+2,ink)
+         else rect(cx-i*2-1,cy+z*offset-1,4*i+2,2,ink)
+       }
+       rect(cx-x*4-3,cy-z*4-3,6,6,ink)
      }
-     return
-   }
-   disc(56,h-58,38,'#100e2188')
-   disc(56+input.x*25,h-58+input.z*25,15,'#fff2d6be')
-   if(game.combat){
-     disc(w-49,h-54,29,'#100e2199')
-     disc(w-49,h-54,23,input.fire?white:gold)
-     disc(w-49,h-54,12,dark);disc(w-49,h-54,8,gold)
-     rect(w-50,h-70,2,32,dark);rect(w-65,h-55,32,2,dark)
+     if(!game.combat)continue
+     disc(fx,fy,duo?25:29,dark)
+     disc(fx,fy,duo?21:23,pad.fire?white:color)
+     if(duo)text(second?'II':'I',fx,fy-5,dark,10,'center')
+     else{
+       disc(fx,fy,12,dark);disc(fx,fy,8,pad.fire?white:gold)
+       rect(fx-1,fy-16,2,32,dark);rect(fx-16,fy-1,32,2,dark)
+     }
    }
  }
 }
@@ -655,7 +615,7 @@ function draw(){
    menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>{custom=!!world?.game.stage.constructed;leave('editor')}],
      [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],
      [sound.muted?'SONIDO  OFF':'SONIDO  ON',()=>{sound.toggle();draw()}],['MENÚ PRINCIPAL',()=>leave('title')]])
-   text(world?.game.second&&!room?(touch?'I  CONTROLES IZQUIERDOS':'I  WASD + ESPACIO'):world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'W/S MOVER · A/D O RATÓN GIRAR',w/2,y+133,muted,8,'center')
+   text(world?.game.second&&!room?(touch?'I  CONTROLES IZQUIERDOS':'I  WASD + ESPACIO'):(touch?'FLECHAS PARA MOVER':'FLECHAS O WASD PARA MOVER'),w/2,y+133,muted,8,'center')
    text(world?.game.second&&!room?(touch?'II  CONTROLES DERECHOS':'II  FLECHAS + INTRO'):world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
  }
  if(message && performance.now()<until){
@@ -666,9 +626,8 @@ function draw(){
 }
 function pointer(e:PointerEvent){
  const x=e.clientX*w/innerWidth,y=e.clientY*h/innerHeight
- if(e.type==='pointerdown')mouseMode=e.pointerType==='mouse'
- const hit=document.pointerLockElement===canvas?undefined:targets.findLast(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
- canvas.style.cursor=hit?'pointer':screen==='play'?'grab':'default'
+ const hit=targets.findLast(t=>x>=t.x&&x<t.x+t.w&&y>=t.y&&y<t.y+t.h)
+ canvas.style.cursor=hit?'pointer':screen==='play'?'none':'default'
  if(!levels.length)return
  if(screen==='play'&&(!hit||fingers.has(e.pointerId))){control(e,x,y);return}
  if(hit){
@@ -685,6 +644,7 @@ function pointer(e:PointerEvent){
 }
 canvas.addEventListener('pointerdown',pointer)
 canvas.addEventListener('pointermove',pointer)
+canvas.addEventListener('lostpointercapture',release)
 window.onpointerup=window.onpointercancel=release
 canvas.oncontextmenu=e=>e.preventDefault()
 window.onkeydown=e=>{

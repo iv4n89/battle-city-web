@@ -66,10 +66,9 @@ test('las dos vistas coinciden al avanzar y disparar en los 35 mapas',async()=>{
    const make=()=>new Match(levels[number-1],{number,rules,wave:waves[number-1]})
    const top=make(),fps=make()
    top.beginStage();fps.beginStage()
-   fps.viewYaw=Math.PI/8
    for(const pad of scenarios.fire[1]){
      top.classicTick(pad)
-     fps.classicTick(drivePad(0,pad&16?-1:0,fps.viewYaw)|(pad&1),true)
+     fps.classicTick(drivePad(0,pad&16?-1:0)|(pad&1),true)
      assert.deepEqual(fps.player,top.player)
      assert.deepEqual(fps.shots,top.shots)
      assert.deepEqual(fps.bots,top.bots)

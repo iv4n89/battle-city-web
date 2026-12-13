@@ -1,5 +1,5 @@
 import type {Pads} from './pads'
-import {tankDrive,drivePad,fieldOfView} from './aim'
+import {drivePad,fieldOfView} from './aim'
 import {tankGeometry} from './tanks'
 import {blastFrame,large} from './effects'
 import * as T from 'three'
@@ -123,13 +123,13 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
  function updateScene(){
    const p=game.player
    camera.position.set(p.x,.52,p.z)
-   camera.rotation.y=game.aimYaw
+   camera.rotation.y=p.yaw
    if(!combat)return
    syncWalls()
    for(const model of models)model.visible=false
    for(const mesh of tanks)if(mesh)mesh.visible=false
    game.bots.forEach((bot,i)=>{
-     const [code,pal]=enemyFrame(game,bot,game.aimYaw)
+     const [code,pal]=enemyFrame(game,bot,p.yaw)
      if(bot.birth)show(i,bot.x,bot.z,code,pal)
      else tank(i,bot.code,bot.tread,pal,bot.x,bot.z,bot.yaw)
    })
@@ -180,7 +180,6 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
 }
 export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void,stage:Stage,retro:boolean,sprite:Sprite,net?:Pads){
  const game=new Match(level,stage,combat)
- if(!retro)game.viewYaw=0
  if(combat)game.beginStage()
  const scene=retro?undefined:scene3D(host,game.terrain,images,eagle,game,sprite)
  let paused=false
@@ -208,15 +207,10 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
      const p=game.player
      let x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
      if(!game.second||net){x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')}
-     let direction=drivePad(x,z,0)
-     if(!retro){
-       const drive=tankDrive(game.aimYaw,x,z,dt)
-       if(game.active)game.viewYaw=drive.angle
-       direction=drive.pad
-     }
+     const direction=drivePad(x,z)
      if(combat){
        const buttons=Number(input.tap||input.fire||keys.has('Space'))|(retro&&keys.has('KeyX')?2:0)
-       const dir2=game.second?drivePad(axis('ArrowRight','ArrowLeft')+input2.x,axis('ArrowDown','ArrowUp')+input2.z,0):0
+       const dir2=game.second?drivePad(axis('ArrowRight','ArrowLeft')+input2.x,axis('ArrowDown','ArrowUp')+input2.z):0
        const fire2=Number(input2.tap||input2.fire||keys.has('Enter')||keys.has('NumpadEnter'))|(keys.has('ShiftRight')?2:0)
        if(net){
          const pair=net.step(direction|buttons|fire2)
@@ -229,9 +223,9 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
          moving=!!direction&&(game.active||!!game.star)||!!dir2&&!!(game.second?.active||game.second?.star)
        }
      }else{
-       const scale=dt*2.7/Math.max(1,Math.abs(z))
-       const sin=Math.sin(game.aimYaw),cos=Math.cos(game.aimYaw)
-       moving=game.move(p,z*sin*scale,z*cos*scale)
+       const dx=Math.sign(x),dz=dx?0:Math.sign(z)
+       if(direction)p.yaw=Math.atan2(-dx,-dz)
+       moving=game.move(p,dx*dt*2.7,dz*dt*2.7)
      }
      input.tap=input2.tap=false
    }
