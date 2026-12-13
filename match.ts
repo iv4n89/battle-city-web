@@ -403,31 +403,42 @@ export class Match extends Pilot {
    this.markTanks()
    this.steerPilot(this,x,z)
  }
- private steerPilot(pilot:Pilot,x:number,z:number){
+ // In 3D, reverse gear and sliding can move opposite the facing direction.
+ // Retain the last travel axis for the NES corner alignment and ice rules.
+ private travelYaw=0
+ driveTick(throttle:number,fire:boolean){
+   this.markTanks()
+   const dir=heading(this.player.yaw)
+   this.steerPilot(this,shotX[dir]*throttle,shotZ[dir]*throttle,true)
+   this.tick(1/60,fire)
+ }
+ private steerPilot(pilot:Pilot,x:number,z:number,fixedFacing=false){
    pilot.sliding=false
    pilot.directions=(x>.2?128:x<-.2?64:0)|(z>.2?32:z<-.2?16:0)
    if(!pilot.active||((this.frame+1)&3)===2)return
    if(pilot.stun){pilot.stun--;pilot.directions=0;return}
    const p=pilot.player
+   const previous=fixedFacing?this.travelYaw:p.yaw
    const onIce=this.ice.has(Math.floor(p.z)*13+Math.floor(p.x))
    const idle=Math.max(Math.abs(x),Math.abs(z))<.2
    if(onIce&&pilot.slide&&(idle||pilot.slide>=16)){
      pilot.sliding=true
      pilot.slide--
-     this.move(p,-Math.round(Math.sin(p.yaw))/16,-Math.round(Math.cos(p.yaw))/16)
+     this.move(p,-Math.round(Math.sin(previous))/16,-Math.round(Math.cos(previous))/16)
      return
    }
    if(idle)return
    if(onIce&&!pilot.slide){pilot.slide=28;this.sound(16)}
    if(Math.abs(x)>=Math.abs(z)){x=Math.sign(x);z=0}
    else{z=Math.sign(z);x=0}
-   const yaw=Math.atan2(-x,-z)
+   const yaw=Math.atan2(-x,-z)||0
    const align=(v:number)=>Math.round(v*2)/2
-   if(Math.abs(Math.sin(p.yaw-yaw))>.5){
+   if(Math.abs(Math.sin(previous-yaw))>.5){
      const a=x?p.x:align(p.x),b=z?p.z:align(p.z)
      if(this.free(a,b)){p.x=a;p.z=b;pilot.beforeMove.x=a;pilot.beforeMove.z=b}
    }
-   p.yaw=yaw
+   if(fixedFacing)this.travelYaw=yaw
+   else p.yaw=yaw
    this.move(p,x/16,z/16)
    pilot.tread^=4
  }
@@ -659,6 +670,7 @@ export class Match extends Pilot {
            p.recovery=0
          }else{
            Object.assign(p.player,{x:p.spawnX,z:12.5,yaw:0})
+           if(!p.slot)this.travelYaw=0
            p.stun=0
            p.playerState=0xa0
            this.scratch[4]=0

@@ -61,14 +61,14 @@ for(const [name,[stages,inputs]] of Object.entries(scenarios)){
 }
 
 test('las dos vistas coinciden al avanzar y disparar en los 35 mapas',async()=>{
- const {drivePad}=await import('./aim.ts')
+ const {TankDrive}=await import('./drive.ts')
  for(const number of sweep){
    const make=()=>new Match(levels[number-1],{number,rules,wave:waves[number-1]})
-   const top=make(),fps=make()
+   const top=make(),fps=make(),drive=new TankDrive()
    top.beginStage();fps.beginStage()
    for(const pad of scenarios.fire[1]){
      top.classicTick(pad)
-     fps.classicTick(drivePad(0,pad&16?-1:0)|(pad&1),true)
+     drive.tick(fps,pad&16?-1:0,!!(pad&1))
      assert.deepEqual(fps.player,top.player)
      assert.deepEqual(fps.shots,top.shots)
      assert.deepEqual(fps.bots,top.bots)

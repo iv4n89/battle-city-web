@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import {connectRoom} from './online'
 import {Construction,blankMap,padKeys} from './construction'
-import {touchLayout} from './aim'
+import {heading,touchLayout} from './aim'
 import {terrainPixels} from './scenery'
 import {makeDemo,demoFrames} from './demo'
 import {makeHud} from './hud'
@@ -364,7 +364,11 @@ function drawRoom(){
 function stage(){
  rect(0,0,w,h,'#747474')
  const x=Math.round(w/2),y=Math.round(h/2)
- if(coop){
+ if(!retroChoice){
+   text('1 PLAYER 3D',x,y-83,'#000',10,'center')
+   text(touch?'ARRIBA / ABAJO   MARCHA':'W / S   AVANZAR Y RETROCEDER',x,y-58,'#000',8,'center')
+   text(touch?'IZQ / DER   GIRO DE 90°':'A / D   GIRAR 90° POR TOQUE',x,y-42,'#000',8,'center')
+ }else if(coop){
    text('2 PLAYERS',x,y-83,'#000',10,'center')
    text(touch?'I   IZQUIERDA':'I   WASD + ESPACIO',x,y-58,'#000',8,'center')
    text(touch?'II  DERECHA':'II  FLECHAS + INTRO',x,y-42,'#000',8,'center')
@@ -468,8 +472,10 @@ function control(e:PointerEvent,x:number,y:number){
    if(!fire&&(mouse||!button))return
    canvas.setPointerCapture(e.pointerId)
    fingers.set(e.pointerId,{second,fire,x:button?.x??0,z:button?.z??0})
+   if(!world.retro&&button?.x&&!fire)world.drive.request(button.x)
    if(fire)(second?world.input2:world.input).tap=true
  }else if(finger&&!finger.fire){
+   if(!world.retro&&button?.x&&button.x!==finger.x)world.drive.request(button.x)
    finger.x=button?.x??0;finger.z=button?.z??0
  }else return
  syncPad(second)
@@ -509,10 +515,22 @@ function hud(){
    rect(stats,8,124,34,'#100e21ce')
    text('VIDAS '+game.lives+' '+game.score,stats+6,14,game.shield>0?'#64ffe2':gold)
    text('ENEMIGOS '+(game.reserve+game.bots.length),stats+6,28)
-   for(const d of [-9,4]){
-     rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
+   // The map stays north-up. This arrow follows the camera through each turn.
+   const yaw=world.drive.angle(game.player.yaw)
+   rect(stats,44,74,20,'#100e21ce')
+   c.save()
+   c.translate(stats+10,54)
+   c.rotate(-yaw)
+   for(let i=0;i<4;i++)rect(-i*2-1,-7+i*2,4*i+2,2,gold)
+   rect(-2,1,4,6,gold)
+   c.restore()
+   text(['NORTE','OESTE','SUR','ESTE'][heading(yaw)],stats+22,50,gold)
+   if(!world.drive.turning){
+     for(const d of [-9,4]){
+       rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
+     }
+     rect(cx,cy,2,2,gold)
    }
-   rect(cx,cy,2,2,gold)
    if(game.recovery){
      rect(0,0,w,h,'#0009')
      if(game.star)c.drawImage(sprite(game.star,3),cx-16,cy-16,32,32)
@@ -536,6 +554,13 @@ function hud(){
        rect(cx-r+2,cy-r+2,r*2-4,r*2-4,pressed?color:'#353446')
        if(!pressed)rect(cx-r+2,cy-r+2,r*2-4,2,'#65647a')
        const ink=pressed?dark:duo?color:white
+       if(x&&!world.retro){
+         // Bent arrows distinguish quarter-turns from the classic D-pad.
+         rect(cx-6,cy-5,12,4,ink)
+         rect(cx-x*6-2,cy-5,4,13,ink)
+         for(let i=0;i<4;i++)rect(cx+x*(9-i*2)-1,cy-4-i*2,2,4*i+2,ink)
+         continue
+       }
        for(let i=0;i<5;i++){
          const offset=8-i*2
          if(x)rect(cx+x*offset-1,cy-i*2-1,2,4*i+2,ink)
@@ -615,7 +640,7 @@ function draw(){
    menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>{custom=!!world?.game.stage.constructed;leave('editor')}],
      [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],
      [sound.muted?'SONIDO  OFF':'SONIDO  ON',()=>{sound.toggle();draw()}],['MENÚ PRINCIPAL',()=>leave('title')]])
-   text(world?.game.second&&!room?(touch?'I  CONTROLES IZQUIERDOS':'I  WASD + ESPACIO'):(touch?'FLECHAS PARA MOVER':'FLECHAS O WASD PARA MOVER'),w/2,y+133,muted,8,'center')
+   text(world&&!world.retro?(touch?'ARRIBA / ABAJO MARCHA · LADOS GIRO':'W/S MARCHA · A/D GIRO DE 90°'):world?.game.second&&!room?(touch?'I  CONTROLES IZQUIERDOS':'I  WASD + ESPACIO'):(touch?'FLECHAS PARA MOVER':'FLECHAS O WASD PARA MOVER'),w/2,y+133,muted,8,'center')
    text(world?.game.second&&!room?(touch?'II  CONTROLES DERECHOS':'II  FLECHAS + INTRO'):world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
  }
  if(message && performance.now()<until){

@@ -3,7 +3,7 @@ export const fieldOfView=76
 export const heading=(yaw:number)=>Math.round(yaw*2/Math.PI)&3
 export const dx=[0,-1,0,1],dz=[-1,0,1,0]
 
-// The map axes are fixed for both views. Horizontal wins a tie as in $E451.
+// Encode movement in the fixed axes of the map. Horizontal wins a tie as in $E451.
 export function drivePad(x:number,z:number){
  return x>0?128:x<0?64:z>0?32:z<0?16:0
 }

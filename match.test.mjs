@@ -613,3 +613,56 @@ test('online conserva disparos breves y libera los controles al pausar',async()=
  host.resetInput()
  assert.equal(host.step(0),0)
 })
+
+test('3D gira progresivamente en el sitio y conserva el disparo hasta completar el giro',async()=>{
+ const {TankDrive}=await import('./drive.ts')
+ for(const side of [-1,1]){
+   const g=new Match(empty(),stage),drive=new TankDrive()
+   Object.assign(g.player,{x:6.5,z:6.5})
+   drive.request(side)
+   let last=0
+   for(let i=1;i<=13;i++){
+     drive.tick(g,-1,i===3)
+     const angle=drive.angle(g.player.yaw)
+     const delta=Math.atan2(Math.sin(angle-last),Math.cos(angle-last))
+     assert.ok(delta*side<0&&Math.abs(delta)<.2)
+     last=angle
+     assert.deepEqual([g.player.x,g.player.z],[6.5,6.5])
+     assert.equal(g.shots.length,i===13?1:0)
+   }
+   assert.deepEqual([g.shots[0].dx,g.shots[0].dz],[side,0])
+   for(let i=0;i<8;i++)drive.tick(g,-1,false)
+   assert.equal(g.player.x,6.5+side*6/16)
+   for(let i=0;i<8;i++)drive.tick(g,1,false)
+   assert.equal(g.player.x,6.5)
+   assert.equal(g.player.yaw,last)
+ }
+})
+
+test('3D permite una segunda pulsación para dar media vuelta y retroceder disparando',async()=>{
+ const {TankDrive}=await import('./drive.ts')
+ const g=new Match(empty(),stage),drive=new TankDrive()
+ g.player.z=6.5
+ for(let i=0;i<60;i++){
+   if(i===0||i===6)drive.request(1)
+   drive.tick(g,0,false)
+ }
+ assert.equal(g.player.yaw,Math.PI)
+ drive.tick(g,1,true)
+ assert.equal(g.player.z,6.5-1/16)
+ assert.equal(g.shots[0].dz,1)
+})
+
+test('3D mantiene la inercia sobre hielo aunque cambie la orientación',async()=>{
+ const {TankDrive}=await import('./drive.ts')
+ const level=empty()
+ level[147]=12
+ const g=new Match(level,stage),drive=new TankDrive()
+ g.player.z=11.5
+ drive.tick(g,1,false)
+ drive.request(-1)
+ for(let i=0;i<13;i++)drive.tick(g,0,false)
+ assert.equal(g.player.x,4.5)
+ assert.ok(g.player.z>11.5)
+ assert.equal(g.player.yaw,Math.PI/2)
+})
