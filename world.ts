@@ -1,13 +1,12 @@
-import type {Pads} from './pads'
-import {TankDrive} from './drive'
+import {driveCommand,type Pads} from './pads'
 import {drivePad,fieldOfView} from './aim'
 import {tankGeometry} from './tanks'
 import {blastFrame,large} from './effects'
 import * as T from 'three'
-import {Match,type Stage} from './match'
+import {Match,type Pilot,type Stage} from './match'
 import {enemyFrame,type Sprite} from './classic'
 
-function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,game:Match,sprite:Sprite,drive:TankDrive){
+function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,game:Match,sprite:Sprite,viewer:()=>Pilot){
  const combat=game.combat
  const scene=new T.Scene()
  scene.background=new T.Color(0x000000)
@@ -80,7 +79,7 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
    scene.add(m)
    return m
  }
- const models=Array.from({length:5},makeSprite)
+ const models=Array.from({length:8},makeSprite)
  function show(i:number,x:number,z:number,code:number,palette:number){
    const key=code*4+palette
    let map=sheets.get(key)
@@ -122,9 +121,9 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
  }
  const effects:T.Mesh[]=[]
  function updateScene(){
-   const p=game.player
+   const pilot=viewer(),p=pilot.player
    camera.position.set(p.x,.52,p.z)
-   camera.rotation.y=drive.angle(p.yaw)
+   camera.rotation.y=pilot.drive.angle(p.yaw)
    if(!combat)return
    syncWalls()
    for(const model of models)model.visible=false
@@ -134,8 +133,16 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
      if(bot.birth)show(i,bot.x,bot.z,code,pal)
      else tank(i,bot.code,bot.tread,pal,bot.x,bot.z,bot.yaw)
    })
+   // Slots 0–5 are reserved for enemies, including their spawn stars.
+   const ally=pilot===game?game.second:game
+   if(ally){
+     const {x,z,yaw}=ally.player
+     if(ally.star)show(6,x,z,ally.star,3)
+     if(ally.active&&!(ally.stun&&(game.frame&8)))
+       tank(6,ally.power*32,ally.tread,ally.slot,x,z,ally.drive.angle(yaw))
+   }
    const item=game.pickup
-   if(item)show(4,item.x,item.z,0x81+item.kind*4,2)
+   if(item)show(7,item.x,item.z,0x81+item.kind*4,2)
    let count=0
    function effect(x:number,z:number,size:number,mat:T.Material){
      let m=effects[count++]
@@ -145,7 +152,7 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
    }
    for(const s of game.shots)effect(s.x,s.z,.105,s.hostile?hot:glow)
    for(const m of baseMeshes)m.visible=game.outcome!=='BASE DESTRUIDA'
-   let next=5
+   let next=8
    for(const s of game.sparks){
      const code=blastFrame(s)
      if(code)show(next++,s.x,s.z,code,3)
@@ -182,8 +189,15 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
 export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void,stage:Stage,retro:boolean,sprite:Sprite,net?:Pads){
  const game=new Match(level,stage,combat)
  if(combat)game.beginStage()
- const drive=new TankDrive()
- const scene=retro?undefined:scene3D(host,game.terrain,images,eagle,game,sprite,drive)
+ const local=net&&!net.host?game.second!:game
+ const ally=local===game?game.second:game
+ const viewer=()=>!local.lives&&ally?.lives?ally:local
+ let turn=0
+ function requestTurn(side:number){
+   if(net)turn=side
+   else local.drive.request(side)
+ }
+ const scene=retro?undefined:scene3D(host,game.terrain,images,eagle,game,sprite,viewer)
  let paused=false
  const keys=new Set<string>()
  const controller=new AbortController()
@@ -193,8 +207,8 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    if(paused)return
    keys.add(e.code)
    if(!retro&&!e.repeat){
-     if(e.code==='KeyA'||e.code==='ArrowLeft')drive.request(-1)
-     if(e.code==='KeyD'||e.code==='ArrowRight')drive.request(1)
+     if(e.code==='KeyA'||e.code==='ArrowLeft')requestTurn(-1)
+     if(e.code==='KeyD'||e.code==='ArrowRight')requestTurn(1)
    }
  },opts)
  window.addEventListener('keyup',e=>keys.delete(e.code),opts)
@@ -211,29 +225,29 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    if(paused){pending=0;return}
    const dt=1/60
    // Keep intermediate views visible even when a slow GPU misses frames.
-   if(!retro&&drive.turning)pending=Math.min(pending,3*dt)
-   if(net&&net.backlog>3)pending=Math.max(pending,Math.min(12,net.backlog-1)*dt)
+   if(net&&net.backlog>3)pending=Math.max(pending,Math.min(60,net.backlog-1)*dt)
+   if(!retro&&(turn||local.drive.turning)&&(!net||net.backlog<12))pending=Math.min(pending,3*dt)
    while(pending>=dt&&!game.outcome){
      pending-=dt
      let x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
      if(!game.second||net){x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')}
      const buttons=Number(input.tap||input.fire||keys.has('Space'))|(retro&&keys.has('KeyX')?2:0)
-     if(!retro){
-       moving=drive.tick(game,z,!!buttons)
+     const fire2=Number(input2.tap||input2.fire||keys.has('Enter')||keys.has('NumpadEnter'))|(keys.has('ShiftRight')?2:0)
+     if(net){
+       const command=retro?drivePad(x,z)|buttons|fire2:driveCommand(turn,z,buttons|fire2)
+       const pair=net.step(command)
+       turn=0
+       input.tap=false
+       if(pair===undefined){pending=0;break}
+       game.onlineTick(pair)
+       moving=game.pilots.some(p=>p.active&&!!(p.directions||p.sliding))
+     }else if(!retro){
+       moving=local.drive.tick(game,z,!!buttons)
      }else{
        const direction=drivePad(x,z)
        const dir2=game.second?drivePad(axis('ArrowRight','ArrowLeft')+input2.x,axis('ArrowDown','ArrowUp')+input2.z):0
-       const fire2=Number(input2.tap||input2.fire||keys.has('Enter')||keys.has('NumpadEnter'))|(keys.has('ShiftRight')?2:0)
-       if(net){
-         const pair=net.step(direction|buttons|fire2)
-         input.tap=false
-         if(pair===undefined){pending=0;break}
-         game.classicTick(pair&255,false,pair>>8)
-         moving=!!(pair&0xf0f0)
-       }else{
-         game.classicTick(direction|buttons,false,dir2|fire2)
-         moving=!!direction&&(game.active||!!game.star)||!!dir2&&!!(game.second?.active||game.second?.star)
-       }
+       game.classicTick(direction|buttons,false,dir2|fire2)
+       moving=!!direction&&(game.active||!!game.star)||!!dir2&&!!(game.second?.active||game.second?.star)
      }
      input.tap=input2.tap=false
    }
@@ -246,5 +260,5 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    cancelAnimationFrame(raf)
    scene?.stop()
  }
- return {game,input,input2,retro,drive,stop,render:()=>scene?.draw(),moving:()=>moving,pause(value:boolean){paused=value;keys.clear();drive.release();for(const pad of [input,input2]){pad.x=pad.z=0;pad.fire=pad.tap=false}}}
+ return {game,input,input2,retro,local,viewer,requestTurn,stop,render:()=>scene?.draw(),moving:()=>moving,pause(value:boolean){paused=value;keys.clear();turn=0;if(!net)local.drive.release();for(const pad of [input,input2]){pad.x=pad.z=0;pad.fire=pad.tap=false}}}
 }

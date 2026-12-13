@@ -576,8 +576,8 @@ test('cada cruceta tiene cuatro botones independientes sin invadir el disparo',a
  }
 })
 
-test('online reproduce cada paso de ambos mandos pese a retrasos y ráfagas',async()=>{
- const {Pads}=await import('./pads.ts')
+for(const views of ['22','23','32','33'])test('online '+views+' reproduce ambos mandos pese a retrasos y ráfagas',async()=>{
+ const {Pads,driveCommand}=await import('./pads.ts')
  const sent=[],inputs=[]
  const host=new Pads(true,n=>sent.push(n)),guest=new Pads(false,n=>inputs.push(n))
  const a=duo(),b=duo()
@@ -586,14 +586,16 @@ test('online reproduce cada paso de ambos mandos pese a retrasos y ráfagas',asy
  function consume(pad){
    const pair=guest.step(pad)
    if(pair===undefined)return
-   b.classicTick(pair&255,false,pair>>8)
+   b.onlineTick(pair)
    assert.deepEqual(view(b),snapshots.shift())
  }
  for(let tick=0;tick<1200;tick++){
-   consume((tick%64<32?16:128)|Number(tick%21===0))
+   const fire=Number(tick%21===0)
+   consume(views[1]==='3'?driveCommand(tick%51===0?-1:0,tick%64<32?-1:1,fire):(tick%64<32?16:128)|fire)
    if(tick%4===0)for(const value of inputs.splice(0))host.receive(value)
-   const pair=host.step((tick%96<48?64:32)|Number(tick%19===0))
-   a.classicTick(pair&255,false,pair>>8)
+   const shot=Number(tick%19===0)
+   const pair=host.step(views[0]==='3'?driveCommand(tick%73===0?1:0,tick%96<48?-1:1,shot):(tick%96<48?64:32)|shot)
+   a.onlineTick(pair)
    snapshots.push(structuredClone(view(a)))
    if(tick%7===0){
      for(const value of sent.splice(0))guest.receive(value)
@@ -665,4 +667,31 @@ test('3D mantiene la inercia sobre hielo aunque cambie la orientación',async()=
  assert.equal(g.player.x,4.5)
  assert.ok(g.player.z>11.5)
  assert.equal(g.player.yaw,Math.PI/2)
+})
+
+test('online cada pulsación de giro se consume una vez, incluso si llegan juntas',async()=>{
+ const {Pads,driveCommand}=await import('./pads.ts')
+ const host=new Pads(true,()=>{}),guest=new Pads(false,n=>host.receive(n))
+ const g=duo()
+ guest.step(driveCommand(-1,0,0))
+ guest.step(driveCommand(-1,0,0))
+ for(let i=0;i<60;i++)g.onlineTick(host.step(0))
+ assert.equal(g.player.yaw,0)
+ assert.equal(g.second.player.yaw,Math.PI)
+ assert.deepEqual([g.second.player.x,g.second.player.z],[8.5,12.5])
+})
+
+test('online mezcla giro, disparo y marcha atrás del invitado con el control clásico',async()=>{
+ const {driveCommand}=await import('./pads.ts')
+ const g=duo(),q=g.second
+ g.player.z=q.player.z=7.5
+ for(let i=0;i<13;i++)g.onlineTick(16|(driveCommand(i===0?1:0,0,Number(i===3))<<8))
+ assert.equal(g.player.yaw,0)
+ assert.ok(g.player.z<7.5)
+ assert.equal(q.player.yaw,Math.PI*1.5)
+ assert.equal(q.player.x,8.5)
+ assert.deepEqual([g.shots[0].owner,g.shots[0].dx,g.shots[0].dz],[q.player,1,0])
+ for(let i=0;i<8;i++)g.onlineTick(driveCommand(0,1,0)<<8)
+ assert.equal(q.player.x,8.5-6/16)
+ assert.equal(q.player.yaw,Math.PI*1.5)
 })

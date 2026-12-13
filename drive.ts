@@ -1,5 +1,5 @@
 import {dx,dz,heading} from './aim.ts'
-import type {Match} from './match.ts'
+import type {Match,Pilot} from './match.ts'
 
 const quarter=Math.PI/2
 const duration=13 // 217 ms at 60 Hz
@@ -24,9 +24,9 @@ export class TankDrive {
    const t=this.elapsed/duration
    return yaw-this.turn*quarter*t*t*(3-2*t)
  }
- tick(game:Match,vertical:number,fire:boolean){
-   const p=game.player
-   if(!game.active){
+ controls(pilot:Pilot,vertical:number,fire:boolean){
+   const p=pilot.player
+   if(!pilot.active||pilot.stun){
      this.turn=this.elapsed=0
      this.release()
    }
@@ -46,6 +46,11 @@ export class TankDrive {
        this.bufferedFire=false
      }
    }
+   return {throttle,fire}
+ }
+ tick(game:Match,vertical:number,trigger:boolean){
+   const {throttle,fire}=this.controls(game,vertical,trigger)
+   const p=game.player
    if(game.combat)game.driveTick(throttle,fire)
    else if(throttle&&game.active){
      const dir=heading(p.yaw)

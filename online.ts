@@ -8,7 +8,7 @@ type Hooks={
  pause:(paused:boolean)=>void
  error:(reason:string)=>void
 }
-const prefix='bcweb-duo-v1-'
+const prefix='bcweb-duo-v2-'
 const randomId=()=>String(crypto.getRandomValues(new Uint32Array(1))[0]%100000000).padStart(8,'0')
 export function connectRoom(level:number,code:string,hooks:Hooks){
  const host=!code,id=host?randomId():code

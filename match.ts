@@ -1,3 +1,5 @@
+import {TankDrive} from './drive.ts'
+import {relative} from './pads.ts'
 import {heading,dx as shotX,dz as shotZ} from './aim.ts'
 import {CartridgeRandom} from './random.ts'
 import type {Blast} from './effects.ts'
@@ -12,7 +14,9 @@ const distance=(a:Point,b:Point)=>Math.hypot(a.x-b.x,a.z-b.z)
 // $E72C and $E7AA compare the absolute offsets independently in NES pixels.
 export const tankHit=(a:Point,b:Point)=>Math.abs(a.x-b.x)<10/16&&Math.abs(a.z-b.z)<10/16
 export const base={x:6.5,z:12.5}
-class Pilot {
+export class Pilot {
+ readonly drive=new TankDrive()
+ travelYaw=0
  player={x:4.5,z:12.5,yaw:0}
  lives=3
  shield=192/60
@@ -405,7 +409,6 @@ export class Match extends Pilot {
  }
  // In 3D, reverse gear and sliding can move opposite the facing direction.
  // Retain the last travel axis for the NES corner alignment and ice rules.
- private travelYaw=0
  driveTick(throttle:number,fire:boolean){
    this.markTanks()
    const dir=heading(this.player.yaw)
@@ -418,7 +421,7 @@ export class Match extends Pilot {
    if(!pilot.active||((this.frame+1)&3)===2)return
    if(pilot.stun){pilot.stun--;pilot.directions=0;return}
    const p=pilot.player
-   const previous=fixedFacing?this.travelYaw:p.yaw
+   const previous=fixedFacing?pilot.travelYaw:p.yaw
    const onIce=this.ice.has(Math.floor(p.z)*13+Math.floor(p.x))
    const idle=Math.max(Math.abs(x),Math.abs(z))<.2
    if(onIce&&pilot.slide&&(idle||pilot.slide>=16)){
@@ -437,7 +440,7 @@ export class Match extends Pilot {
      const a=x?p.x:align(p.x),b=z?p.z:align(p.z)
      if(this.free(a,b)){p.x=a;p.z=b;pilot.beforeMove.x=a;pilot.beforeMove.z=b}
    }
-   if(fixedFacing)this.travelYaw=yaw
+   if(fixedFacing)pilot.travelYaw=yaw
    else p.yaw=yaw
    this.move(p,x/16,z/16)
    pilot.tread^=4
@@ -642,16 +645,33 @@ export class Match extends Pilot {
  // $E451 prioritizes right, left, down, up. $E122 reads newly
  // pressed buttons while the generator can still sample the held mask.
  classicTick(pad:number,repeatFire=false,pad2=0){
+   this.stepPads(pad,pad2,repeatFire,false)
+ }
+ onlineTick(pair:number){
+   this.stepPads(pair&255,pair>>8,false,true)
+ }
+ private stepPads(pad:number,pad2:number,repeatFire:boolean,online:boolean){
    this.markTanks()
+   let repeatSecond=false
    for(const p of this.pilots){
-     const input=p.slot?pad2:pad
-     const x=input&128?1:input&64?-1:0
-     this.steerPilot(p,x,x?0:input&32?1:input&16?-1:0)
+     let input=p.slot?pad2:pad
+     if(online&&(input&relative)){
+       if(input&192)p.drive.request(input&64?-1:1)
+       const {throttle,fire}=p.drive.controls(p,input&16?-1:input&32?1:0,!!(input&3))
+       const dir=heading(p.player.yaw)
+       this.steerPilot(p,shotX[dir]*throttle,shotZ[dir]*throttle,true)
+       input=p.directions|Number(fire)
+       if(p.slot)repeatSecond=true
+       else{pad=input;repeatFire=true}
+     }else{
+       const x=input&128?1:input&64?-1:0
+       this.steerPilot(p,x,x?0:input&32?1:input&16?-1:0)
+     }
      if(p.slot){p.pressed=input&~p.held;p.held=input}
    }
-   this.tick(1/60,!!(pad&3&(repeatFire?3:~this.held)),pad)
+   this.tick(1/60,!!(pad&3&(repeatFire?3:~this.held)),pad,repeatSecond)
  }
- tick(dt:number,shoot:boolean,pad=this.directions|Number(shoot)){
+ tick(dt:number,shoot:boolean,pad=this.directions|Number(shoot),repeatSecond=false){
    if(!this.combat||this.outcome)return
    if(!this.occupied.size)this.markTanks()
    this.pressed=pad&~this.held
@@ -670,7 +690,7 @@ export class Match extends Pilot {
            p.recovery=0
          }else{
            Object.assign(p.player,{x:p.spawnX,z:12.5,yaw:0})
-           if(!p.slot)this.travelYaw=0
+           p.travelYaw=0
            p.stun=0
            p.playerState=0xa0
            this.scratch[4]=0
@@ -767,7 +787,7 @@ export class Match extends Pilot {
    this.drawingShield=this.drawingShield||this.shield>0
    if(this.drawingShield)this.spriteRegisters(this.player.x,this.player.z,0x29+((this.frame&2)<<1),2)
    for(const p of this.pilots){
-     if(!p.active||!(p.slot?p.pressed&3:shoot))continue
+     if(!p.active||!(p.slot?(repeatSecond?p.held:p.pressed)&3:shoot))continue
      const busy=(this.impacts.get(p.player)?.length??0)+this.shots.filter(s=>s.owner===p.player).length
      if(busy<(p.power>=2?2:1))this.fire(p.player,false)
    }

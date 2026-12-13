@@ -143,7 +143,7 @@ function play(combat=false,retro=false,advance=false){
        if(world?.game.combat)sound.motor(world.moving())
        draw()
      }
-   },{rules,wave:waves[difficulty-1],number:difficulty,round,constructed,coop:combat&&retro&&coop},retro,sprite,room?.pads)
+   },{rules,wave:waves[difficulty-1],number:difficulty,round,constructed,coop:combat&&coop&&(retro||!!room)},retro,sprite,room?.pads)
    if(previous)world.game.inherit(previous)
    if(combat){
      world.game.sound=id=>sound.play(id)
@@ -290,6 +290,11 @@ function title(){
 let room:ReturnType<typeof connectRoom>|undefined
 let lobby:'choose'|'digits'|'waiting'|'connecting'='choose'
 let roomCode=''
+let online3D=false
+function toggleView(){
+ online3D=!online3D
+ draw()
+}
 function disconnect(){
  room?.close()
  room=undefined
@@ -309,7 +314,7 @@ function join(code:string){
      waiting(id){roomCode=id;lobby='waiting';draw()},
      start(stage){
        level=stage;prepared=false;coop=true
-       play(true,true)
+       play(true,!online3D)
      },
      pause(paused){
        if((screen==='play'||screen==='opening')&&paused)goto('pause',true)
@@ -337,9 +342,13 @@ function drawRoom(){
  rect(0,0,w,h,'#000')
  text('2 PLAYER ONLINE',x,y-113,gold,12,'center')
  if(lobby==='choose'){
-   text('STAGE '+number(),x,y-73,white,9,'center')
-   menu(x-61,y-38,[['CREAR SALA',()=>join('')],['UNIRSE CON CÓDIGO',()=>{lobby='digits';draw()}],['VOLVER',()=>goto('stage')]])
-   text('I  AMARILLO    II  VERDE',x,y+51,white,8,'center')
+   text('STAGE '+number(),x,y-89,white,9,'center')
+   const view=online3D?'3D':'2D'
+   button('MI VISTA   < '+view+' >',x-84,y-69,168,toggleView)
+   text(online3D?(touch?'FLECHAS CURVAS PARA GIRAR':'W/S MARCHA   A/D GIRO'):'TABLERO CLÁSICO',x,y-45,muted,7,'center')
+   menu(x-61,y-22,[['CREAR SALA',()=>join('')],['UNIRSE CON CÓDIGO',()=>{lobby='digits';draw()}],['VOLVER',()=>goto('stage')]])
+   text('I  AMARILLO    II  VERDE',x,y+47,white,8,'center')
+   text('CADA JUGADOR ELIGE SU VISTA',x,y+61,muted,7,'center')
    text('WEBRTC · PEERJS · STUN GOOGLE',x,y+76,muted,7,'center')
    text('JUEGA CON GENTE DE CONFIANZA',x,y+90,muted,7,'center')
    return
@@ -356,7 +365,7 @@ function drawRoom(){
    text('COMPARTE ESTE CÓDIGO',x,y-62,white,9,'center')
    text(roomCode,x,y-28,gold,22,'center')
    text('ESPERANDO AL JUGADOR II',x,y+22,white,8,'center')
-   text('STAGE '+number(),x,y+48,muted,8,'center')
+   text('STAGE '+number()+'   ·   '+(online3D?'3D':'2D'),x,y+48,muted,8,'center')
  }else text('CONECTANDO...',x,y-12,white,10,'center')
  button('CANCELAR',x-56,y+96,112,online)
 }
@@ -472,10 +481,10 @@ function control(e:PointerEvent,x:number,y:number){
    if(!fire&&(mouse||!button))return
    canvas.setPointerCapture(e.pointerId)
    fingers.set(e.pointerId,{second,fire,x:button?.x??0,z:button?.z??0})
-   if(!world.retro&&button?.x&&!fire)world.drive.request(button.x)
+   if(!world.retro&&button?.x&&!fire)world.requestTurn(button.x)
    if(fire)(second?world.input2:world.input).tap=true
  }else if(finger&&!finger.fire){
-   if(!world.retro&&button?.x&&button.x!==finger.x)world.drive.request(button.x)
+   if(!world.retro&&button?.x&&button.x!==finger.x)world.requestTurn(button.x)
    finger.x=button?.x??0;finger.z=button?.z??0
  }else return
  syncPad(second)
@@ -511,12 +520,13 @@ function hud(){
    const size=field.width/2
    rect(8,8,size+6,size+6,'#666')
    c.drawImage(field,11,11,size,size)
+   const pilot=world.viewer()
    const stats=size+18
    rect(stats,8,124,34,'#100e21ce')
-   text('VIDAS '+game.lives+' '+game.score,stats+6,14,game.shield>0?'#64ffe2':gold)
+   text('VIDAS '+pilot.lives+' '+pilot.score,stats+6,14,pilot.shield>0?'#64ffe2':gold)
    text('ENEMIGOS '+(game.reserve+game.bots.length),stats+6,28)
    // The map stays north-up. This arrow follows the camera through each turn.
-   const yaw=world.drive.angle(game.player.yaw)
+   const yaw=pilot.drive.angle(pilot.player.yaw)
    rect(stats,44,74,20,'#100e21ce')
    c.save()
    c.translate(stats+10,54)
@@ -525,22 +535,32 @@ function hud(){
    rect(-2,1,4,6,gold)
    c.restore()
    text(['NORTE','OESTE','SUR','ESTE'][heading(yaw)],stats+22,50,gold)
-   if(!world.drive.turning){
+   if(room){
+     const spectating=pilot!==world.local
+     rect(stats,66,124,18,'#100e21ce')
+     text((spectating?'VIENDO A ':'JUGADOR ')+(pilot.slot?'II':'I'),stats+6,71,pilot.slot?'#80d329':gold)
+   }
+   if(!pilot.drive.turning){
      for(const d of [-9,4]){
        rect(cx+d,cy,6,2,white);rect(cx,cy+d,2,6,white)
      }
      rect(cx,cy,2,2,gold)
    }
-   if(game.recovery){
+   if(pilot.recovery){
      rect(0,0,w,h,'#0009')
-     if(game.star)c.drawImage(sprite(game.star,3),cx-16,cy-16,32,32)
+     if(pilot.star)c.drawImage(sprite(pilot.star,3),cx-16,cy-16,32,32)
    }
-   if(game.shield>0){
+   if(pilot.stun&&pilot.active){
+     const top=touch&&w<410?h-144:h-79
+     rect(cx-72,top,144,21,'#100e21ce')
+     text('INMOVILIZADO',cx,top+4,gold,8,'center')
+     rect(cx-66,top+15,Math.ceil(132*pilot.stun/200),2,gold)
+   }else if(pilot.shield>0){
      const top=touch&&w<410?h-144:h-79
      rect(cx-84,top,168,18,'#100e21bd')
-     text(game.lives===3?'DEFIENDE LA BASE':'ESCUDO ACTIVO',cx,top+5,'#63ffde',8,'center')
+     text(pilot.lives===3?'DEFIENDE LA BASE':'ESCUDO ACTIVO',cx,top+5,'#63ffde',8,'center')
    }
-   if(game.lives<3&&game.shield>2.65)rect(0,0,w,h,'#ff442231')
+   if(pilot.lives<3&&pilot.shield>2.65)rect(0,0,w,h,'#ff442231')
  }
  if(touch&&screen==='play'){
    const duo=!!game.second&&!room
@@ -646,7 +666,7 @@ function draw(){
  if(message && performance.now()<until){
    rect(0,h-28,w,28,dark);text(message,w/2,h-18,gold,8,'center')
  }
- const label='Battle City · '+screen+' · Nivel '+number()+(screen==='online'?' · '+lobby+' '+roomCode:'')
+ const label='Battle City · '+screen+' · Nivel '+number()+(room&&world?' · '+(world.retro?'2D':'3D')+' · P'+(world.local.slot+1):'')+(screen==='online'?' · '+lobby+' '+roomCode:'')
  if(canvas.getAttribute('aria-label')!==label)canvas.setAttribute('aria-label',label)
 }
 function pointer(e:PointerEvent){
@@ -693,6 +713,7 @@ window.onkeydown=e=>{
      return
    }
    if(lobby!=='choose')return
+   if(k==='ArrowLeft'||k==='ArrowRight'||k==='KeyV'){if(!e.repeat)toggleView();return}
  }
  if(screen==='stage'){
    if(coop&&k==='KeyO'){online();return}
