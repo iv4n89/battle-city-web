@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 import {extract} from './extract.mjs'
+import {sidebar,overlay} from './hud.ts'
 test('rechaza archivos incompatibles',()=>assert.throws(()=>extract(Buffer.alloc(24592)),/japonesa/))
 test('decodifica la ROM local',{skip:!process.env.ROM},()=>{
   const {levels,tiles,eagle,eaglePalette}=extract(readFileSync(process.env.ROM))
@@ -80,4 +81,22 @@ test('cada modelo conserva la silueta CHR en sus dos fases de oruga',{skip:!proc
    assert.deepEqual(footprint,new Set(pixels.flatMap((v,i)=>v?[i]:[])))
    geometry.dispose()
  }
+})
+
+test('marcador de reserva, vidas restantes y fase',()=>{
+ const cells=sidebar(19,3,7)
+ assert.deepEqual(cells.slice(24,26),[0x6a,0x11])
+ assert.deepEqual(cells.slice(34,38),[0x58,0x13,0x14,0x70])
+ assert.deepEqual(cells.slice(46,52),[0x6c,0xfc,0x6d,0xfd,0x11,0x75])
+ assert.deepEqual(sidebar(0,11,70).slice(36,38),[0x6f,0x6e])
+ assert.deepEqual(sidebar(0,0,70).slice(50,52),[0x75,0x6e])
+})
+
+test('intermitencia de pausa y desplazamiento de GAME OVER',()=>{
+ assert.deepEqual(overlay('pause',15),[])
+ assert.deepEqual(overlay('pause',16)[4],[120,31,3,132])
+ assert.deepEqual(overlay('pause',32),[])
+ assert.equal(overlay('ending',1)[0][0],231)
+ assert.equal(overlay('ending',127)[0][0],105)
+ assert.deepEqual(overlay('ending',256),overlay('ending',127))
 })

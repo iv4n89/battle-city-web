@@ -421,3 +421,54 @@ for mode in ['clean','player','base','star']:
     endings.append([mode,ticks,ram[0x51],ram[0x68]==128,ram[0x101]>>5,score])
 subprocess.run(['node','--experimental-strip-types','verify-campaign.mjs'],
                input=json.dumps([campaign_cases,awards,deaths,endings]),text=True,check=True)
+
+# $C7C8–$C8C0 write the sidebar to the PPU queue. Capture $C8F9
+# and $C972 separately with an empty OAM buffer on each tick.
+cpu=MPU()
+ram=cpu.memory
+ram[0xc000:]=Path(sys.argv[1]).read_bytes()[16:16400]
+ram[0xd8f6]=0x60
+ram[5]=28
+def hud_call(address,a=0):
+    ram[12:15]=[0,0,4]
+    cpu.a=a
+    cpu.pc=address
+    cpu.stPushWord(0x7fff)
+    for _ in range(10000):
+        cpu.step()
+        if cpu.pc==0x8000:
+            return ram[384:384+ram[12]]
+    raise RuntimeError(hex(cpu.pc))
+
+def sidebar_writes(cells,addr,a=0):
+    buf=hud_call(addr,a)
+    while buf:
+        end=buf.index(255,2)
+        y,x=divmod(buf[0]*256+buf[1]-0x2000,32)
+        assert 29<=x and x+end-2<=31
+        start=2*y+x-29
+        cells[start:start+end-2]=buf[2:end]
+        buf=buf[end+1:]
+
+states=[]
+for stage in range(1,71):
+    for lives in [1,3,11]:
+        ram[0x85],ram[0x51]=stage,lives
+        cells=[17]*60
+        for routine in (0xc8c0,0xc830,0xc859,0xc7c8):
+            sidebar_writes(cells,routine)
+        states.append([20,lives,stage,cells.copy()])
+        if stage==1 and lives==3:
+            for remaining in reversed(range(20)):
+                sidebar_writes(cells,0xc8b1,remaining)
+                states.append([remaining,lives,stage,cells.copy()])
+ram[0x105:0x109]=[112,240,0,17]
+ram[0x6d]=1
+frames=[]
+for frame in range(1,257):
+    ram[11]=frame&255
+    for name,routine in [('pause',0xc8f9),('ending',0xc972)]:
+        hud_call(routine)
+        frames.append([name,frame,ram[512:512+ram[13]]])
+subprocess.run(['node','--experimental-strip-types','verify-hud.mjs'],
+               input=json.dumps([states,frames]),text=True,check=True)

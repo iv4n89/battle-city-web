@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {makeHud} from './hud'
 import {tallyAt} from './tally'
 import {campaign} from './campaign'
 import {Sound,type Track} from './sound'
@@ -52,6 +53,8 @@ function notify(value:string){
  message=value;until=performance.now()+2400
  setTimeout(draw,2450);draw()
 }
+let classicHud:ReturnType<typeof makeHud>
+let pauseOptions=false
 let endingFrames=0
 let tally=0
 let tallyStart=0,lastCount=0
@@ -80,7 +83,11 @@ function goto(next:Screen){
  }
  if(next==='over'){sound.clear();sound.play(24,25,26)}
  if(['title','closing','opening','ending','over'].includes(next))animation=requestAnimationFrame(animate)
- if(next==='pause'){sound.clear();sound.play(0)}
+ pauseOptions=false
+ if(next==='pause'){
+   sound.clear();sound.play(0)
+   if(world?.retro)animation=requestAnimationFrame(animate)
+ }else if(screen==='pause'&&next==='play')sound.play(0)
  if(next==='result'&&world){
    lastScore=world.game.score
    best=Math.max(best,lastScore)
@@ -157,6 +164,10 @@ function animate(now:number){
    if(frame>>2!==sceneFrame>>2||frame<241){sceneFrame=frame;draw()}
  }else if(screen==='closing'&&frame>=16){goto('stage');return}
  else if(screen==='opening'&&frame>=16){goto('play');return}
+ else if(screen==='pause'&&world?.retro&&!pauseOptions){
+   const start=world.game.frame
+   if(((start+frame)>>4)!==((start+sceneFrame)>>4)){sceneFrame=frame;draw()}
+ }
  else if(screen==='ending'){
    const game=world!.game
    for(let i=sceneFrame;i<Math.min(frame,endingFrames);i++)game.endingTick()
@@ -336,22 +347,13 @@ function hud(){
  }
  if(world.retro){
    classic(pixels,game,game.terrain,images,game.outcome==='BASE DESTRUIDA'?ruins:eagle,sprite)
-   const size=Math.floor(Math.min(h-(touch&&portrait?142:24),w-(touch&&!portrait?232:64)))
-   const x=Math.floor((w-size-38)/2),y=Math.floor((h-size-(portrait&&touch?114:0))/2)
-   rect(0,0,w,h,'#747474')
-   c.drawImage(field,x,y,size,size)
-   const side=x+size+7
-   for(let i=0;i<game.reserve;i++){
-     const a=side+i%2*9,b=y+12+Math.floor(i/2)*9
-     rect(a,b,7,5,'#000');rect(a+3,b+5,1,2,'#000')
-     rect(a+2,b+1,3,2,'#747474')
-   }
-   text('1P',side,y+110,dark)
-   c.drawImage(sprite(0,0),side,y+120,10,10)
-   text(String(Math.max(0,game.lives-1)),side+12,y+122,dark)
-   rect(side,y+143,1,16,dark);rect(side+1,y+143,14,9,'#b52f10')
-   text(number(),side,y+162,dark)
-   text(String(game.score),side+21,y+185,dark,8,'right')
+   const kind=screen==='pause'?'pause':screen==='ending'&&game.outcome!=='VICTORIA'?'ending':undefined
+   const frame=classicHud(field,game.reserve,game.lives,game.round,kind,sceneFrame+(kind==='pause'?game.frame:0))
+   const available=h-(portrait&&touch?114:0)
+   const scale=Math.min(available/240,(w-(portrait?0:touch?190:104))/256)
+   const width=Math.round(256*scale),height=Math.round(240*scale)
+   rect(0,0,w,h,'#666')
+   c.drawImage(frame,Math.round((w-width)/2),Math.round((available-height)/2),width,height)
  }else if(game.combat){
    const {player:p}=game
    rect(10,10,58,58,'#100e21ce')
@@ -402,7 +404,7 @@ function draw(){
    targets.push({x:0,y:0,w,h,action:()=>leave('title')})
  }
  if(screen==='ending'||screen==='opening')hud()
- if(screen==='ending'&&world&&world.game.outcome!=='VICTORIA'){
+ if(screen==='ending'&&world&&!world.retro&&world.game.outcome!=='VICTORIA'){
    const top=Math.max(h/2-8,h-sceneFrame*h/240)
    c.drawImage(sprite(0x79,3),Math.round(w/2)-16,Math.round(top))
    c.drawImage(sprite(0x7d,3),Math.round(w/2),Math.round(top))
@@ -429,7 +431,14 @@ function draw(){
      [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{const retro=world?.retro;play(true,retro,won)}],
      ['MENÚ PRINCIPAL',()=>leave('title')]])
  }
- if(screen==='pause'){
+ if(screen==='pause'&&world?.retro&&!pauseOptions){
+   hud()
+   const resume=()=>goto('play')
+   targets.push({x:0,y:0,w,h,action:resume})
+   button('MENÚ',w-50,36,46,()=>{pauseOptions=true;draw()})
+   rect(w-36,10,24,22,'#100e2199')
+   for(let i=0;i<6;i++)rect(w-28+i*2,15+i,2,12-2*i,white)
+ }else if(screen==='pause'){
    rect(0,0,w,h,'#100e21dc')
    const x=Math.round(w/2)-74,y=Math.round(h/2)-77
    text('PAUSA',w/2,y,gold,16,'center')
@@ -490,6 +499,10 @@ window.onkeydown=e=>{
    else if(screen==='pause')goto('play')
    return
  }
+ if(screen==='pause'&&world?.retro&&!pauseOptions){
+   if(!e.repeat&&(k==='Enter'||k==='Space')){goto('play');return}
+   if(['ArrowDown','ArrowUp','KeyS','KeyW'].includes(k)){pauseOptions=true;draw();return}
+ }
  if(options.length){
    if(k==='ArrowDown'||k==='KeyS')focus=(focus+1)%options.length
    if(k==='ArrowUp'||k==='KeyW')focus=(focus+options.length-1)%options.length
@@ -529,7 +542,7 @@ async function loadData(){
      // Pages origin and frame before returning the asset bundle.
      window.parent.postMessage('battle-city:ready:v1','*')
    })
-   if(payload)return payload
+   if((payload as {presentation?:Partial<Screens>}|null)?.presentation?.flag)return payload
  }
  const url=pages?new URL('./game.json',import.meta.url):document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json'
  const response=await fetch(url)
@@ -547,7 +560,9 @@ async function start(){
  sound.tracks=data.tracks
  rules=data.rules;waves=data.waves;sprite=spriteCache(data.sprites,rules.palettes)
  const nes:Record<number,string>={0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666',
-   0x3c:'#a4e4fc',0x10:'#adadad',0x12:'#1c2cbb',0x29:'#80d329',0x09:'#287300',0x0b:'#154500',0x20:'#fff'}
+   0x3c:'#a4e4fc',0x10:'#adadad',0x12:'#1c2cbb',0x29:'#80d329',0x09:'#287300',0x0b:'#154500',0x04:'#440064',0x16:'#df3018',0x20:'#fff'}
+ classicHud=makeHud(data.presentation,data.scenery.palettes.slice(0,4).map(code=>nes[code]),
+   rules.palettes.slice(12,16).map(code=>nes[code]))
  function emblem(colors:string[],pattern=data.eagle){
    const tile=document.createElement('canvas')
    tile.width=tile.height=16

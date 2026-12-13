@@ -17,7 +17,9 @@ La referencia es la copia japonesa identificada en `extract.mjs`. Las comparacio
 | Reaparición | 17.216 imágenes de estrella, control y escudo en 64 fases del reloj. | Se omite la escritura de terreno en $E3AD. |
 | Bonificaciones | 1.536 combinaciones de los seis objetos, cuatro grados de mejora y 64 fases de reloj con $E972. Se comprueban puntos, vidas, mejoras, temporizadores y efectos sobre un enemigo activo y otro en aparición. | No cubre todas las interacciones con disparos simultáneos. |
 | Enemigos | 9.010 decisiones con las mismas entradas y bytes aleatorios. | Las rutas de una partida real dependen también del orden de actualización y de la RAM. |
-| Imagen | Los dos rótulos de ladrillo coinciden en sus 960 celdas cada uno. Los patrones, atributos y tres bancos de color del terreno salen del cartucho. | La conversión RGB, los indicadores, el recuento y la pausa tienen diferencias. |
+| Imagen | Los dos rótulos de ladrillo coinciden en sus 960 celdas cada uno. Los patrones, atributos y tres bancos de color del terreno salen del cartucho. | Queda comparar la conversión RGB y las capturas completas. |
+| Indicadores | Se comparan las dos columnas de la derecha con las escrituras de $C7C8 a $C8C0 en 230 estados. Se prueban las 70 fases con 1, 3 y 11 vidas y el vaciado de la reserva. | Un jugador. |
+| Pausa y derrota | Se contrastan las posiciones, patrones y atributos de los sprites durante 256 fotogramas de $C8F9 y otros 256 de $C972. | Se parte de una fase fija del reloj. Las opciones y los botones táctiles son añadidos. |
 | Audio | 2.800 pasos de las 28 secuencias antes de la mezcla. | Faltan la comparación de la señal de salida y la sincronización de música y efectos simultáneos. |
 
 ## Comparación sin inyectar memoria
@@ -77,7 +79,7 @@ Las pruebas de Node cubren el paso 35 a 36 y el reinicio 70 a 1 con cuatro estre
 
 1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Queda ampliar las pruebas a otras semillas, varios objetos consecutivos, mejoras con dos disparos y estados que sobreviven al cambio de fase.
 2. **Partidas completas.** Contrastar una victoria desde el inicio hasta la siguiente fase con los mismos mandos, incluyendo recogidas en movimiento. El port deja el mando en reposo durante los últimos 128 fotogramas tras eliminar la oleada. En la derrota aún congela parte de la simulación.
-3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, pantalla de récord, demostración automática, editor original, pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
+3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, pantalla de récord, demostración automática, editor original, entrada y salida de pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
 4. **Segundo jugador.** La opción cooperativa original, sus reglas compartidas y el modo en línea siguen pendientes. La segunda fila del menú abre actualmente la vista 3D.
 
 La cámara libre, la geometría de los enemigos, los controles táctiles, la pantalla completa y los accesos rápidos son adaptaciones intencionadas. Su comportamiento se prueba por separado.

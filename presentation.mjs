@@ -22,15 +22,15 @@ export function readPresentation(rom){
    }
    return cells
  }
- const glyphs=Array.from({length:128},(_,code)=>Array.from({length:64},(_,i)=>{
+ const glyph=code=>Array.from({length:64},(_,i)=>{
    const p=0x5010+code*16+(i>>3),shift=7-(i&7)
    return ((rom[p]>>shift)&1)+2*((rom[p+8]>>shift)&1)
- }))
+ })
  return {
    title:banner([[26,46,0xd299],[60,86,0xd2a0]]),
    over:banner([[60,70,0xd343],[60,120,0xd348]]),
    labels:[0xd2a5,0xd2b1,0xd2c6,0xd2eb,0xd28f,0xd2f8,0xd320].map(row),
    palette:Array.from(rom.subarray(0x15a5,0x15a9)),
-   glyphs
+   glyphs:Array.from({length:128},(_,code)=>glyph(code)),flag:[glyph(252),glyph(253)]
  }
 }

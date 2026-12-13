@@ -1,5 +1,5 @@
 export type Screens={
- title:number[], over:number[], labels:number[][], palette:number[], glyphs:number[][]
+ title:number[], over:number[], labels:number[][], palette:number[], glyphs:number[][], flag:number[][]
 }
 
 // Draw the cartridge's 32 x 30 background tile grid at its native resolution.
