@@ -22,19 +22,13 @@ La referencia es la copia japonesa identificada en `extract.mjs`. Las comparacio
 
 ## Comparación sin inyectar memoria
 
-Con `--native` el motor lee su propio estado. El programa de referencia solo proporciona los datos para comprobar el resultado. Ambas ejecuciones empiezan con los registros del generador a cero. La comparación cubre una espera y un avance con disparos en cada uno de los 35 mapas. Coinciden los 120 primeros fotogramas de cada escenario, 8.400 en total, con 5.491 extracciones aleatorias. En la fase 1 ambos recorridos coinciden hasta el fotograma 256. La primera diferencia aparece al consultar $00 en los fotogramas 257 y 258 respectivamente.
+La comparación independiente es la predeterminada. Se inicializan a cero los registros del generador en ambos motores. La primera vuelta del índice de memoria ya conserva los datos de las consultas al mapa, las orugas, las oleadas, los objetos y los proyectiles. El motor calcula estos valores durante la partida. El navegador no carga trazas de la NES.
 
-```sh
-for caso in idle fire
-do
-  python replay.py "$ROM" --native --case "$caso" --limit 120 --sweep
-  python replay.py "$ROM" --native --case "$caso" --limit 256
-done
-```
+En la fase 1, el recorrido sin pulsaciones coincide hasta la pérdida de la última vida en el fotograma 2.657, con 10.856 extracciones aleatorias. El recorrido de patrulla termina al perder la base en el fotograma 547. El de avance y disparo coincide hasta agotar sus 800 entradas.
 
 El recuento utiliza la cuadrícula de 256 × 240 y la tipografía del cartucho. En cinco combinaciones de bajas, `verify.py` compara con $CCD4 las cifras por clase, el total, los instantes de solicitud de sonido y la duración. La prueba omite la configuración de vídeo y la mezcla de audio. Los accesos rápidos siguen disponibles bajo el total.
 
-## Comparación continua con operandos de referencia
+## Reproducción de las 50 secuencias independientes
 
 Con py65 1.2.0 y Node 24, define `ROM` con la ruta de la copia admitida y ejecuta estos escenarios desde la raíz.
 
@@ -59,17 +53,19 @@ done
 | turns | 1, 17, 24, 28, 32, 35 | 4.680 | Cambios de sentido, giros y frenadas |
 | crossing | 1, 17, 24, 28, 32, 35 | 8.640 | Avance y fuego en varias direcciones. En 32 y 35 se pierde la base |
 
-Son 50 secuencias con 45.524 imágenes. Las fases 17, 24, 28 y 32 contienen hielo. Se compara también el contador de deslizamiento y la fase de las orugas del jugador activo, incluso después de perder una vida.
+Coinciden los campos medidos en los 45.524 fotogramas de las 50 secuencias, incluidas 162.156 extracciones aleatorias. Cuatro recorridos llegan a un desenlace y 46 agotan sus entradas. Las fases 17, 24, 28 y 32 contienen hielo. Se compara también el contador de deslizamiento y la fase de las orugas del jugador activo, incluso después de perder una vida.
 
 Para otra secuencia usa `--inputs mando.json` con una lista de enteros, uno por fotograma. Suma 128 para derecha, 64 para izquierda, 32 para abajo, 16 para arriba y 1 o 2 para los botones de disparo. Un disparo se solicita al pulsar. Para repetirlo intercala un fotograma sin ese botón. Start y Select quedan fuera de la simulación. La opción `--trace prueba.trace.json` guarda una traza local nueva que Git ignora.
 
-El programa original inicializa el mapa y ejecuta $C2E6 con un reloj controlado. Se sustituye la espera de vídeo y se registran el índice de memoria, el operando leído en $D45E y el resultado de $D44D. El motor nativo recibe las mismas entradas y el operando de RAM. Calcula por su cuenta el índice y el resultado de cada extracción y se comparan ambos. El resultado original solo se usa como referencia. Se comprueban posición y orientación del jugador, vidas, protección, mejora, puntos, reservas, posiciones y estados de enemigos, proyectiles en vuelo, bloques sólidos, base, objeto, consumo de aleatoriedad y desenlace. La primera discrepancia de cada campo se imprime con el fotograma y ambos valores. El proceso termina con error si detecta diferencias.
+El programa original inicializa el mapa y ejecuta $C2E6 con un reloj controlado. Se sustituye la espera de vídeo y se registran el índice de memoria, el operando leído en $D45E y el resultado de $D44D. El motor nativo recibe las pulsaciones y calcula por su cuenta el índice, el operando y el resultado de cada extracción. Se comparan el índice y el resultado con la referencia. Para aislar errores de lógica se puede usar `--assisted`, que entrega al motor el operando de la NES. Las cifras de esta sección se obtuvieron sin esa opción. Se comprueban posición y orientación del jugador, vidas, protección, mejora, puntos, reservas, posiciones y estados de enemigos, proyectiles en vuelo, bloques sólidos, base, objeto, consumo de aleatoriedad y desenlace. La primera discrepancia de cada campo se imprime con el fotograma y ambos valores. El proceso termina con error si detecta diferencias.
+
+En GitHub Actions, `replay.test.mjs` reproduce los mismos mandos con `game.json` y verifica la duración y el desenlace. Para cada escenario compara una huella SHA-256 con la obtenida del cartucho. Se concatenan las fases en orden ascendente y, por cada fotograma, un byte con el número de extracciones seguido de sus resultados en orden. La comparación detallada de posiciones, terreno y demás campos se ejecuta localmente con `replay.py`.
 
 La prueba empieza al entrar en la fase y termina al decidirse el resultado o agotarse los mandos. No incluye el arranque completo de la consola, vídeo, señal sonora, menús ni recuento final. La RAM de partida se inicializa de forma controlada. Las coincidencias solo se aplican a los escenarios y campos medidos.
 
 ## Pendientes para cerrar la comparación
 
-1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Falta completar los registros temporales, los efectos y el estado de los proyectiles para extender las comparaciones independientes a partidas completas.
+1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Queda ampliar las pruebas a otras semillas, varios objetos consecutivos, mejoras con dos disparos y estados que sobreviven al cambio de fase.
 2. **Partidas completas.** Probar recorridos con giros y frenadas sobre hielo, interacciones con agua y bosque, recogidas encadenadas, la transición 35–36 y el reinicio 70–1. Verificar los últimos segundos de actividad durante la transición final. El port congela parte de la simulación.
 3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, pantalla de récord, demostración automática, editor original, pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
 4. **Segundo jugador.** La opción cooperativa original, sus reglas compartidas y el modo en línea siguen pendientes. La segunda fila del menú abre actualmente la vista 3D.
@@ -87,4 +83,4 @@ python verify.py "$ROM"
 npm run offline
 ```
 
-Las pruebas de Node requieren la variable `ROM` para incluir los casos de extracción. El verificador compara el archivo local recién generado con el programa original. Ni el archivo de datos ni el HTML autónomo se guardan en Git.
+Las pruebas de Node requieren la variable `ROM` para incluir los casos de extracción. El verificador compara el archivo local recién generado con el programa original. La extracción local y el HTML autónomo quedan fuera de Git. El paquete público de Pages se guarda en `game.json`.

@@ -20,14 +20,14 @@ function snapshot(){
    base:g.outcome!=='BASE DESTRUIDA',item:g.pickup?[...pos(g.pickup),g.pickup.kind]:null
  }
 }
-const native=process.argv.includes('--native')
+const native=!process.argv.includes('--assisted')
 const next=game.random
 let previous=0,draws=0
 const first=new Map()
 for(const [i,[pad,bytes,expected]] of frames.entries()){
  let used=0
- // Supply only the sampled RAM operand. The port maintains its own
- // accumulator, clock, carry and cursor. Check before using each result.
+ // The normal path reads the same state as the browser. Diagnostic
+ // mode substitutes only the RAM operand to isolate unrelated differences.
  game.random=()=>{
    const sample=bytes[used++]
    const value=native?next():game.rng.next((i+1)>>6,()=>sample?.[1]??0)

@@ -46,6 +46,9 @@ export class Match {
  private movement=this.scratch.subarray(0x56,0x5a)
  private playerMove=new Uint8Array(4)
  private pendingMove=false
+ private beforeMove={x:0,z:0,tread:0}
+ private playerRow=0
+ private sliding=false
  private playerState=0xa0
  private finishBirth(){
    // $E3CB consumes the next nonempty run when the star disappears.
@@ -55,15 +58,23 @@ export class Match {
  }
  private drawShield(){
    const r=this.scratch
+   r[4]=2
+   // $DA3D checks the forest bit under each half of the shield.
+   const row=13*Math.floor(this.player.z)
+   for(const dx of [-5,3]){
+     if(this.terrain[row+Math.floor(this.player.x+dx/16)]===11)r[4]|=r[0x6e]
+   }
    r[0x47]=r[0x54]=Math.round(this.player.x*16)+16
    r[0x55]=Math.round(this.player.z*16)+16
    r[0x48]=r[0x55]-8
+   r[0]=(r[0x55]>>3)<<5
    r[0x53]=0x2b+((this.frame&2)<<1)
  }
  // $DA7B draws the shield in two halves. The second lookup leaves the
  // tile pointer under the right half in $11/$12 before enemy firing.
  private pointer(){
    if(this.dispatch)return this.dispatch
+   if(!this.drawingShield)return this.shotRoutine
    const x=Math.round(this.player.x*16)+16,z=Math.round(this.player.z*16)+16
    return 0x400+(z>>3)*32+((x+3)>>3)
  }
@@ -75,29 +86,34 @@ export class Match {
    if(a>=0x90&&a<0xb8){
      const slot=a&7
      const bot=this.bots.find(b=>b.slot===slot)
-     const p=slot?bot:this.player
-     if(!p)return 0
+     // Player movement is committed after the enemy slots on NES.
+     const p=slot?bot:this.dispatch?this.beforeMove:this.player
+     if(!p){
+       if((a&0xf8)===0xa0){
+         const blast=this.sparks.find(f=>f.slot===slot)
+         return blast?this.destructionState(blast.age):0
+       }
+       return this.scratch[a]
+     }
      switch(a&0xf8){
        case 0x90:return Math.round(p.x*16)+16
        case 0x98:return Math.round(p.z*16)+16
        case 0xa0:{
          const birth=bot?bot.birth:this.recovery
          if(birth>28){
-           const age=52-birth
-           return age>=18?0x10+24-age:0x73-16*Math.floor(age/3)-age%3
+           return this.destructionState(52-birth)
          }
          if(birth)return (birth>14?0xf0:0xe0)+(28-birth)%14
-         return bot?bot.state:this.playerState|(Math.round(p.yaw*2/Math.PI)&3)
+         return bot?bot.state:this.playerState|(Math.round(this.player.yaw*2/Math.PI)&3)
        }
        case 0xa8:
          if(!bot)return this.power*32
          return (bot.birth?0:bot.code)+(bot.carrier?4:bot.birth?0:bot.hp-1)
-       case 0xb0:return bot?.tread??this.tread
+       case 0xb0:return bot?.birth?this.scratch[a]:bot?.tread??(this.dispatch?this.beforeMove.tread:this.tread)
      }
    }
    switch(a){
      case 1:return 0x3f // palette page
-     case 4:return this.shield>0?2:0
      case 6:return this.held
      case 8:return this.pressed
      case 0x11:return this.pointer()&255
@@ -105,12 +121,11 @@ export class Match {
      // $D6B3 leaves the end of the base enclosure update in $13/$14.
      case 0x13:return 0x5d
      case 0x14:return 6
-     case 0x3b:return Math.max(0,this.lives-1)%10 // $C801 displays reserves
      case 0x3c:return 255
      case 0x45:return Math.ceil(this.fort/64)
      case 0x46:return Number(this.round>35)
      case 0x4c:return 1
-     case 0x4d:return this.frame&32?1:2
+     case 0x4d:return (this.frame-1)&32?1:2
      case 0x51:return this.lives
      case 0x66:return Number(this.bonusLife)
      case 0x68:return 128
@@ -203,6 +218,11 @@ export class Match {
    const code=wave[this.spawn++]
    const carrier=rules.carriers.includes(this.spawn)
    if(carrier){this.pickup=undefined;this.popup=undefined}
+   // $D80B clears the four spawn quarters. $D786 leaves the last
+   // pattern index and $D813 retains the spawning row.
+   this.scratch[4]=0
+   this.scratch[0x47]=0x40
+   this.scratch[0x48]=3
    this.bots.push({x,z:.5,yaw:Math.PI,state:0xa2,slot,tread:0,code,carrier,hp:code===224?4:1,birth:28})
    this.reserve--
    this.cooldown=190-4*number
@@ -255,6 +275,7 @@ export class Match {
    const mark=({x,z}:Point,slot:number)=>{
      // $E181 stores the upper left cell address and alignment flags for $E1FA.
      const address=0x421+Math.floor(z*2)*32+Math.floor(x*2)
+     this.scratch[0]=address&0xe0
      this.scratch[0xe0+slot]=address
      this.scratch[0xe8+slot]=((address>>8)&3)|(Number.isInteger(2*x)?128:0)|(Number.isInteger(2*z)?64:0)
      const k=index(x,z)
@@ -262,8 +283,11 @@ export class Match {
      if(Number.isInteger(2*x))this.occupied.add(k-1)
      if(Number.isInteger(2*z))this.occupied.add(k-26)
    }
-   if(this.active)mark(this.player,0)
    for(const b of this.bots)if(!b.birth)mark(b,b.slot)
+   if(this.active)mark(this.player,0)
+   this.beforeMove.x=this.player.x
+   this.beforeMove.z=this.player.z
+   this.beforeMove.tread=this.tread
  }
  classicMove(p:Point,dx:number,dz:number){
    const x=p.x+dx,z=p.z+dz
@@ -281,7 +305,13 @@ export class Match {
    const first=Math.sign(dx||dz)
    for(const side of [first,-first]){
      const a=x+edge(dx||side),b=z+edge(dz||side)
-     if(this.dispatch)this.dispatch=0x442+32*Math.floor(b*2)+Math.floor(a*2)
+     // $D5FB leaves the low three row bits shifted into $00.
+     const address=0x442+32*Math.floor(b*2)+Math.floor(a*2)
+     if(p===this.player)this.playerRow=address&0xe0
+     else{
+       this.scratch[0]=address&0xe0
+       if(this.dispatch)this.dispatch=address
+     }
      if(a<0||b<0||a>=13||b>=13)return false
      const k=index(a,b)
      if(this.walls.has(k)||this.occupied.has(k)||(a>=6&&a<7&&b>=12))return false
@@ -290,6 +320,7 @@ export class Match {
    return true
  }
  steer(x:number,z:number){
+   this.sliding=false
    this.directions=(x>.2?128:x<-.2?64:0)|(z>.2?32:z<-.2?16:0)
    this.markTanks()
    if(!this.active||((this.frame+1)&3)===2)return
@@ -297,6 +328,7 @@ export class Match {
    const onIce=this.ice.has(Math.floor(p.z)*13+Math.floor(p.x))
    const idle=Math.max(Math.abs(x),Math.abs(z))<.2
    if(onIce&&this.slide&&(idle||this.slide>=16)){
+     this.sliding=true
      this.slide--
      this.move(p,-Math.round(Math.sin(p.yaw))/16,-Math.round(Math.cos(p.yaw))/16)
      return
@@ -309,7 +341,7 @@ export class Match {
    const align=(v:number)=>Math.round(v*2)/2
    if(Math.abs(Math.sin(p.yaw-yaw))>.5){
      const a=x?p.x:align(p.x),b=z?p.z:align(p.z)
-     if(this.free(a,b)){p.x=a;p.z=b}
+     if(this.free(a,b)){p.x=a;p.z=b;this.beforeMove.x=a;this.beforeMove.z=b}
    }
    p.yaw=yaw
    this.move(p,x/16,z/16)
@@ -339,14 +371,28 @@ export class Match {
    // $E08C places the projectile eight pixels forward. Free camera angles
    // need continuous checks from the center to avoid skipping corners.
    const offset=this.freeDrive&&!hostile?0:.5
-   const slot=hostile?(p as Bot).slot:this.shots.some(s=>s.slot===0)?8:0
+   const slot=hostile?(p as Bot).slot:0
+   // $E13E copies the older shot (including its impact) to slot 8.
+   if(!hostile&&this.power>=2&&this.scratch[0xcc]){
+     for(const a of [0xb8,0xc2,0xcc,0xd6])this.scratch[a+8]=this.scratch[a]
+     for(const s of this.shots)if(s.slot===0)s.slot=8
+   }
+   this.scratch[0xcc+slot]=0x40|(Math.round(p.yaw*2/Math.PI)&3)
+   this.scratch[0xb8+slot]=Math.round((p.x+dx*offset)*16)+16
+   this.scratch[0xc2+slot]=Math.round((p.z+dz*offset)*16)+16
    this.scratch[0xd6+slot]=!hostile&&this.power===3?3:Number(speed===15)
    this.shots.push({slot,x:p.x+dx*offset,z:p.z+dz*offset,dx,dz,hostile,speed,owner:p,fresh:!!offset,strong:!hostile&&this.power===3})
  }
  explode(p:Point,kind:Blast['kind']){
    this.sparks.push({x:p.x,z:p.z,kind,age:0})
  }
+ private destructionState(age:number){
+   return age>=18?0x10+24-age:0x73-16*Math.floor(age/3)-age%3
+ }
  destroyBot(b:Bot,scored:boolean){
+   // $DDEA replaces only the state byte while a slot is exploding.
+   this.scratch[0xa8+b.slot]=b.code+(b.carrier?4:0)
+   for(const a of [0x90,0x98,0xb0])this.scratch[a+b.slot]=this.sample(a+b.slot)
    this.sparks.push({x:b.x,z:b.z,age:0,kind:'tank',slot:b.slot,
      pointsSprite:scored?0xb9+(b.code-128)/8:undefined})
  }
@@ -376,15 +422,24 @@ export class Match {
      const a=vertical?x+offset:x,b=vertical?z:z+offset
      r[0x47]=Math.round(a*16)+16
      r[0x48]=Math.round(b*16)+16
-     if(a<0||b<0||a>=13||b>=13){steel=true;continue}
+     if(a<0||b<0||a>=13||b>=13){
+       steel=true;continue
+     }
      if(a>=6&&a<7&&b>=12){eagle=true;continue}
      const key=index(a,b),tile=this.walls.get(key)
      if(tile!==4&&tile!==9)continue
-     if(tile===9&&!strong){steel=true;continue}
+     if(tile===9&&!strong){
+       steel=true;continue
+     }
      const mask=this.damage.get(key)??15
      const bit=1<<((Math.floor(a*4)&1)+2*(Math.floor(b*4)&1))
      if(!(mask&bit))continue
      const strip=vertical?(bit<4?3:12):((bit&5)?5:10)
+     // $E670 probes four pixels further out after a brick hit.
+     if(offset){
+       r[0x47]-=r[0x65];r[0x48]-=r[0x64]
+       if(strong||mask&(strip^bit))r[0x47]=s.slot??0
+     }
      const remaining=strong?0:mask&~strip
      if(remaining)this.damage.set(key,remaining)
      else{this.walls.delete(key);this.damage.delete(key)}
@@ -418,8 +473,9 @@ export class Match {
        if(!b.birth&&tankHit(s,b)&&(!victim||b.slot>victim.slot))victim=b
      }
      if(!victim)return false
-     if(victim.carrier){this.drop();victim.carrier=false}
+     if(victim.carrier){this.drop();if(victim.hp>1)victim.carrier=false}
      if(--victim.hp>0){this.sound(14);return true}
+     this.scratch[0x47]=0
      this.destroyBot(victim,true)
      this.sound(10)
      const type=(victim.code-128)/32
@@ -429,13 +485,39 @@ export class Match {
    }
    return true
  }
+ private drawingShield=false
+ private shotRoutine=0xdbf0
+ private advanceShots(dt:number){
+   // $E02E walks slots 9..0. The final dispatch pointer is still live
+   // when $E162 draws a random byte, unless $E27C drew the shield.
+   const ram=this.scratch
+   const state=ram[0xcc]
+   this.shotRoutine=state>=0x40?0xe051:state?0xe076:0xdbf0
+   for(let a=0xcc;a<0xd6;a++){
+     const v=ram[a]
+     if(v&&v<0x40)ram[a]=(v&15)>1?v-1:v===0x11?0:v-14
+   }
+   if(this.freeDrive)return
+   for(const s of this.shots){
+     if(!s.fresh){
+       s.x+=s.dx*s.speed*dt
+       s.z+=s.dz*s.speed*dt
+     }
+     if(s.slot!==undefined){
+       ram[0xb8+s.slot]=Math.round(s.x*16)+16
+       ram[0xc2+s.slot]=Math.round(s.z*16)+16
+     }
+   }
+ }
  tick(dt:number,shoot:boolean,pad=this.directions|Number(shoot)){
    if(!this.combat||this.outcome)return
    if(!this.freeDrive&&!this.occupied.size)this.markTanks()
    this.pressed=pad&~this.held
    this.held=pad
    this.frame++
+   this.drawingShield=this.shield>0
    this.shield=Math.max(0,Math.round(this.shield*60-1)/60)
+   const wasActive=this.active
    if(this.recovery&&(this.frame&3)!==2){
      this.recovery--
      if(this.recovery===28){
@@ -444,10 +526,16 @@ export class Match {
          this.recovery=0
        }else{
          Object.assign(this.player,{x:4.5,z:12.5,yaw:0})
-         this.tread=0
+         this.playerState=0xa0
+         this.scratch[4]=0
+         this.scratch[0x47]=0x40
+         this.scratch[0x48]=27
        }
      }
-     if(this.active)this.shield=(192-((this.frame&63)||64))/60
+     if(this.active){
+       this.tread=0
+       this.shield=(192-((this.frame&63)||64))/60
+     }
    }
    if(this.fort){
      this.fort--
@@ -468,11 +556,9 @@ export class Match {
      if(active.length)this.impacts.set(owner,active)
      else this.impacts.delete(owner)
    }
-   if(shoot&&this.active&&(this.impacts.get(this.player)?.length??0)+this.shots.filter(s=>!s.hostile).length<(this.power>=2?2:1)){
-     this.fire(this.player,false)
-   }
-   const updatePlayer=this.active&&(this.frame&3)!==2
-   if(updatePlayer)this.playerState=this.directions&&!this.slide?0xa0:0x88
+   const updatePlayer=wasActive&&(this.frame&3)!==2
+   if(updatePlayer)this.playerState=this.directions&&!this.sliding?0xa0:0x88|(this.playerState&4)
+   if(updatePlayer)this.scratch[0]=this.playerState<0xa0?0x80:Math.round(this.player.yaw*2/Math.PI)&3
    const clock=(this.frame>>6)&255
    const slots=[...this.bots].sort((a,b)=>b.slot-a.slot)
    for(const b of slots){
@@ -487,11 +573,26 @@ export class Match {
        let moved=false
        // $DC3D loads the movement routine before its random decisions.
        this.dispatch=[0xdc52,0xdd48,0xdc7c,0xdd94,0xdd89,0xdd7e][(b.state>>4)-8]
-       b.state=advance(b.state,b,this.player,this.stage.number,clock,this.stage.rules.directions,
+       const old=b.state
+       // $DD9C writes the target and the direction table index before
+       // requesting the random bit that breaks a diagonal tie.
+       if((old&0xf0)===0xb0||(old&0xf0)===0xd0){
+         const target=(old&0xf0)===0xb0?base:this.beforeMove
+         this.scratch[0x71]=Math.round(target.x*16)+16
+         this.scratch[0x72]=Math.round(target.z*16)+16
+         this.scratch[0x65]=1+Math.sign(target.z-b.z)
+         this.scratch[0x64]=3*this.scratch[0x65]+1+Math.sign(target.x-b.x)
+       }
+       b.state=advance(b.state,b,this.freeDrive?this.player:this.beforeMove,this.stage.number,clock,this.stage.rules.directions,
          this.random,(dx,dz)=>{
            moved=this.move(b,dx,dz)
            return moved
          })
+       if((b.state&0xfc)===0x88)this.scratch[0]=0x80
+       if((b.state&0xfc)===0x90)this.scratch[0]=0x90
+       if((old&0xfc)===0x84)this.scratch[0]=0xa0
+       // $DE72 selects the base or player through $E420.
+       if((b.state&0xf0)===0xb0||(b.state&0xf0)===0xd0)this.scratch[0]=b.state&0xf0
        this.dispatch=0
        // $DD29 toggles on movement and the first pause tick. A direct
        // reversal returns through $DD47 without changing the tracks.
@@ -499,13 +600,19 @@ export class Match {
        b.yaw=(b.state&3)*Math.PI/2
      }
    }
-   if(updatePlayer&&this.playerState===0x88&&!this.slide)this.playerState=0x84
+   if(updatePlayer&&this.playerState<0xa0&&!this.sliding)this.playerState-=4
    if(this.pendingMove){
+     this.scratch[0]=this.playerRow
      this.movement.set(this.playerMove)
      this.pendingMove=false
    }
    this.scratch[0x5a]=this.scratch[0x5b]=255
-   if(this.shield>0)this.drawShield()
+   this.advanceShots(dt)
+   this.drawingShield=this.drawingShield||this.shield>0
+   if(this.drawingShield)this.drawShield()
+   if(shoot&&this.active&&(this.impacts.get(this.player)?.length??0)+this.shots.filter(s=>!s.hostile).length<(this.power>=2?2:1)){
+     this.fire(this.player,false)
+   }
    // $E162 checks every active slot after all movement, including a tank
    // that finished appearing on this tick.
    for(const b of slots){
@@ -517,18 +624,26 @@ export class Match {
    this.occupied.clear()
    const classic=!this.freeDrive
    const impact=(s:Shot,before:number)=>{
+     if(s.slot!==undefined)this.scratch[0xcc+s.slot]=0x33
      if(s.owner)this.impacts.set(s.owner,[...this.impacts.get(s.owner)??[],this.frame+9])
      if(this.sparks.length===before)this.explode(s,'impact')
      return false
    }
+   // $E604 resolves the highest numbered projectile first.
+   if(classic)this.shots.sort((a,b)=>(b.slot??0)-(a.slot??0))
    this.shots=this.shots.filter(s=>{
-     // $C2F2 moves existing projectiles before $C2FB creates new ones.
+     if(classic){
+       s.fresh=false
+       // $E604 samples normal shots on alternate frames by slot parity.
+       const slot=s.slot??(s.hostile?(s.owner as Bot)?.slot??0:0)
+       const check=s.speed===15||((slot^this.frame)&1)
+       const before=this.sparks.length
+       return this.outcome||!check||!this.hitTerrain(s)||impact(s,before)
+     }
+     // Free camera shots use substeps because their angles are continuous.
      const speed=s.fresh?0:s.speed
      s.fresh=false
-     // $E604 samples normal shots on alternate frames by slot parity.
-     const slot=s.hostile?(s.owner as Bot)?.slot??0:0
-     const check=s.speed===15||((slot^this.frame)&1)
-     const steps=classic?1:Math.max(1,Math.ceil(speed*dt/.08))
+     const steps=Math.max(1,Math.ceil(speed*dt/.08))
      for(let i=0;i<steps&&!this.outcome;i++){
        s.x+=s.dx*speed*dt/steps;s.z+=s.dz*speed*dt/steps
        // Slot coordinates survive an impact even after its sprite disappears.
@@ -537,7 +652,7 @@ export class Match {
          this.scratch[0xc2+s.slot]=Math.round(s.z*16)+16
        }
        const before=this.sparks.length
-       if(classic?check&&this.hitTerrain(s):this.hit(s))return impact(s,before)
+       if(this.hit(s))return impact(s,before)
      }
      return true
    })
@@ -547,17 +662,35 @@ export class Match {
      const b=this.shots.find(b=>b.hostile&&!cancelled.has(b)&&Math.abs(b.x-a.x)<6/16&&Math.abs(b.z-a.z)<6/16)
      if(b){cancelled.add(a);cancelled.add(b)}
    }
+   for(const s of cancelled)if(s.slot!==undefined)this.scratch[0xcc+s.slot]=0
    if(cancelled.size)this.shots=this.shots.filter(s=>!cancelled.has(s))
    // $E910 cancels opposing shots before $E70C tests tank hits.
    if(classic)this.shots=this.shots.filter(s=>{
      const before=this.sparks.length
      if(!this.hitTank(s))return true
      // $E757 frees the shot immediately if the shield absorbed it.
-     if(s.hostile&&this.shield>0)return false
+     if(s.hostile&&this.shield>0){
+       if(s.slot!==undefined)this.scratch[0xcc+s.slot]=0
+       return false
+     }
      return impact(s,before)
    })
    // $E972 runs after projectile collisions.
    if(this.active&&this.pickup&&Math.abs(this.pickup.x-this.player.x)<.75&&Math.abs(this.pickup.z-this.player.z)<.75)this.collect(this.pickup.kind)
+   // $E972 scans both players. $E23B leaves the last visible bonus
+   // sprite in the same temporary registers used to draw the shield.
+   if(this.pickup)this.scratch[0x49]=255
+   const item=this.popup??((this.frame&8)?this.pickup:undefined)
+   if(item){
+     const r=this.scratch
+     r[4]=2
+     r[0x47]=r[0x54]=item.x*16+16
+     r[0x55]=item.z*16+16
+     r[0x48]=r[0x55]-8
+     r[0x53]='kind' in item?0x83+item.kind*4:0x3d
+     r[0x6e]=32
+   }
+   this.scratch[0x3b]=Math.max(0,this.lives-1)%10
    if(!this.lives&&!this.outcome)this.outcome='FIN DE PARTIDA'
  }
 }
