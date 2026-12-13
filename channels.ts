@@ -28,7 +28,7 @@ export class Channels {
    this.voices.delete(id)
    this.requests.delete(id)
  }
- tick(tracks:Track[]){
+ tick(tracks:Track[],audible?:(channel:number,id:number,note:number,left:number)=>void){
    const output:Write[]=[null,null,null,null]
    const limit=this.paused?1:tracks.length
    for(let id=0;id<limit;id++){
@@ -36,6 +36,7 @@ export class Channels {
      if(!v)continue
      const channel=tracks[id].channel-1
      if(output[channel]!==null)continue
+     audible?.(channel,id,v.note,v.left)
      output[channel]=v.pending?{id,note:v.note}:'hold'
      v.pending=false
    }

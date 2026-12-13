@@ -166,3 +166,81 @@ test('los huecos de los árboles conservan la transparencia',async()=>{
  assert.deepEqual(images[11].map(v=>v===null),data.tiles[11].map(v=>!v))
  assert.ok(images[13].every(v=>v===15))
 })
+
+async function audioClock(t){
+ const {Sound}=await import('./sound.ts')
+ const nodes=[]
+ let pump
+ const ctx={
+   state:'running',currentTime:0,
+   createBuffer:(_,length,rate)=>({duration:length/rate,getChannelData:()=>new Float32Array(length)}),
+   createGain:()=>({gain:{},connect(){}}),
+   createBufferSource:()=>({
+     connect(target){return target},
+     start(at,offset){nodes.push(Object.assign(this,{at,offset}))},
+     stop(at){this.stopAt=at}
+   })
+ }
+ const previous=globalThis.window
+ globalThis.window={AudioContext:class{constructor(){return ctx}},
+   setInterval(fn){pump=fn;return 1},clearInterval(){pump=undefined}}
+ t.after(()=>{if(previous===undefined)delete globalThis.window;else globalThis.window=previous})
+ const sound=new Sound()
+ sound.tracks=JSON.parse(readFileSync('game.json')).tracks
+ sound.unlock()
+ return {sound,nodes,advance(time){ctx.currentTime=time;pump?.()}}
+}
+
+test('la música sigue el reloj de audio aunque el render se bloquee',async t=>{
+ const {sound,nodes,advance}=await audioClock(t)
+ sound.play(1,2,3)
+ sound.motor(false)
+ for(const time of [.13,.45,1.27,3.98,4.35])advance(time)
+ assert.equal(nodes.length,3)
+ for(const node of nodes){
+   assert.equal(node.at,1/60)
+   assert.equal(node.offset,0)
+   assert.equal(node.buffer.duration,4.4)
+   assert.equal(node.stopAt,undefined)
+ }
+ advance(4.5)
+ assert.equal(nodes.length,4)
+ assert.ok(nodes[3].loop)
+ assert.equal(nodes[3].loopStart,5/60)
+ advance(7.7)
+ assert.equal(nodes.length,4)
+ sound.motor(true)
+ advance(8.1)
+ assert.equal(nodes.at(-1).loopStart,4/60)
+ sound.motor(false)
+ advance(8.5)
+ assert.equal(nodes.at(-1).loopStart,5/60)
+})
+
+test('la pausa reanuda las tres voces desde la posición interrumpida',async t=>{
+ const {sound,nodes,advance}=await audioClock(t)
+ sound.play(1,2,3)
+ advance(1)
+ sound.pause(true)
+ advance(1.3)
+ advance(3)
+ sound.pause(false)
+ advance(3.2)
+ const resumed=nodes.slice(-3)
+ assert.equal(nodes.length,7)
+ for(const [i,node] of resumed.entries()){
+   assert.equal(node.buffer,nodes[i].buffer)
+   assert.ok(Math.abs(node.offset-(nodes[i].stopAt-nodes[i].at))<1e-8)
+   assert.equal(node.at,resumed[0].at)
+ }
+})
+
+test('los efectos de un tick arrancan sin esperar al siguiente temporizador',async t=>{
+ const {sound,nodes,advance}=await audioClock(t)
+ sound.play(15)
+ advance(.1)
+ sound.play(19,20)
+ assert.equal(nodes.filter(n=>n.buffer.duration===1/60).length,2)
+ advance(1)
+ assert.equal(nodes.length,3)
+})

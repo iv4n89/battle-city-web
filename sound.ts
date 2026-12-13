@@ -51,17 +51,18 @@ export class Sound {
  tracks:Track[]=[]
  muted=false
  private ctx?:AudioContext
- private buffers=new Map<number,AudioBuffer>()
- private sources=new Map<number,AudioBufferSourceNode>()
+ private buffers=new Map<number,{audio:AudioBuffer,starts:number[],length:number}>()
+ private sources=new Map<number,{node:AudioBufferSourceNode,id:number,origin:number}>()
  private driver=new Channels()
  private engine=0
  private timer?:number
- private next=0
+ private epoch=0
+ private frame=0
  private scheduled=new Set<AudioBufferSourceNode>()
  unlock(){
    if(this.muted||!window.AudioContext)return
    try{
-     this.ctx??=new AudioContext()
+     this.ctx??=new window.AudioContext()
      if(this.ctx.state!=='running')void this.ctx.resume().catch(()=>{})
    }catch{this.muted=true}
  }
@@ -75,6 +76,7 @@ export class Sound {
    this.engine=0
  }
  pause(value:boolean){
+   if(this.ctx&&this.timer!==undefined)this.pump(this.ctx)
    this.driver.paused=value
    if(value)this.play(0)
    else{
@@ -87,51 +89,85 @@ export class Sound {
    if(this.muted)this.clear()
    else{this.unlock();this.play(0)}
  }
+ private prepare(ctx:AudioContext,id:number){
+   if(this.buffers.has(id))return
+   const track=this.tracks[id],samples=synthesize(track)
+   const audio=ctx.createBuffer(1,samples.length,rate)
+   audio.getChannelData(0).set(samples)
+   let length=0
+   const starts=track.notes.map(([ticks])=>{
+     const start=length
+     length+=ticks
+     return start
+   })
+   this.buffers.set(id,{audio,starts,length})
+ }
  play(...ids:number[]){
    const ctx=this.ctx
    if(!ctx||this.muted)return
-   this.driver.play(...ids.filter(id=>this.tracks[id]))
+   const valid=ids.filter(id=>this.tracks[id])
+   // Finish synthesis before choosing one start time for all music voices.
+   for(const id of valid)this.prepare(ctx,id)
+   if(this.timer!==undefined)this.pump(ctx,0)
+   this.driver.play(...valid)
    if(this.timer===undefined){
-     this.next=ctx.currentTime
-     this.timer=window.setInterval(()=>this.pump(ctx),8)
+     this.epoch=ctx.currentTime
+     this.frame=0
+     this.timer=window.setInterval(()=>this.pump(ctx),12)
    }
+   // Arm even single-tick effects before returning to rendering, without
+   // building up unbounded latency when several requests arrive together.
+   this.pump(ctx,2,true)
  }
- // Queue a short window on the audio clock, independent of display FPS.
- private pump(ctx:AudioContext){
-   this.next=Math.max(this.next,ctx.currentTime)
-   while(this.next<ctx.currentTime+.025){
-     const time=this.next
-     this.next+=1/60
-     this.driver.tick(this.tracks).forEach((write,channel)=>{
-       if(write==='hold')return
-       this.sources.get(channel)?.stop(time)
-       this.sources.delete(channel)
-       if(!write)return
-       const {id,note}=write,track=this.tracks[id]
-       let buffer=this.buffers.get(id)
-       if(!buffer){
-         const samples=synthesize(track)
-         buffer=ctx.createBuffer(1,samples.length,rate)
-         buffer.getChannelData(0).set(samples)
-         this.buffers.set(id,buffer)
+ // Web Audio plays complete tracks. The 60 Hz driver only needs to change
+ // a source on a restart, priority change, pause or discontinuity.
+ private route(ctx:AudioContext,channel:number,id:number,note:number,left:number){
+   const track=this.tracks[id],buffer=this.buffers.get(id)!
+   const offset=buffer.starts[note]+track.notes[note][0]-left
+   const loopStart=buffer.starts[track.loopFrom??0]
+   const current=this.sources.get(channel)
+   if(current?.id===id){
+     let position=this.frame-current.origin
+     if(track.loop&&position>=buffer.length)
+       position=loopStart+(position-loopStart)%(buffer.length-loopStart)
+     if(position===offset)return
+   }
+   const time=this.epoch+this.frame/60
+   current?.node.stop(time)
+   const node=ctx.createBufferSource()
+   node.buffer=buffer.audio
+   if(track.loop){
+     node.loop=true
+     node.loopStart=loopStart/60
+     const gain=ctx.createGain()
+     gain.gain.value=.29
+     node.connect(gain).connect(ctx.destination)
+   }else node.connect(ctx.destination)
+   node.onended=()=>{
+     this.scheduled.delete(node)
+     if(this.sources.get(channel)?.node===node)this.sources.delete(channel)
+   }
+   this.sources.set(channel,{node,id,origin:this.frame-offset})
+   this.scheduled.add(node)
+   node.start(time,offset/60)
+ }
+ private pump(ctx:AudioContext,lookahead=2,starting=false){
+   const now=(ctx.currentTime-this.epoch)*60
+   const until=starting?Math.min(now+4,Math.max(now,this.frame)+2):now+lookahead
+   // Advance missed ticks without replaying them late. Keep the original
+   // audio epoch even when drawing a frame takes longer than the lookahead.
+   while(this.frame<until){
+     const audible=this.frame>=Math.floor(now)
+     const writes=this.driver.tick(this.tracks,audible?
+       (channel,id,note,left)=>this.route(ctx,channel,id,note,left):undefined)
+     if(audible){
+       for(const [channel,source] of this.sources){
+         if(writes[channel]!==null)continue
+         source.node.stop(this.epoch+this.frame/60)
+         this.sources.delete(channel)
        }
-       const source=ctx.createBufferSource()
-       source.buffer=buffer
-       if(track.loop){
-         const gain=ctx.createGain()
-         gain.gain.value=.29
-         source.connect(gain).connect(ctx.destination)
-       }else source.connect(ctx.destination)
-       source.onended=()=>{
-         this.scheduled.delete(source)
-         if(this.sources.get(channel)===source)this.sources.delete(channel)
-       }
-       this.sources.set(channel,source)
-       this.scheduled.add(source)
-       let offset=0
-       for(let n=0;n<note;n++)offset+=track.notes[n][0]
-       source.start(time,offset/60,track.notes[note][0]/60)
-     })
+     }
+     this.frame++
      if(!this.driver.active&&!this.sources.size){
        window.clearInterval(this.timer)
        this.timer=undefined
@@ -146,7 +182,7 @@ export class Sound {
    // $DB0B keeps the idle loop advancing underneath the moving loop.
    if(!this.engine)this.play(18)
    if(moving)this.play(17)
-   else this.driver.stop(17)
+   else{this.pump(this.ctx);this.driver.stop(17)}
    this.engine=id
  }
 }
