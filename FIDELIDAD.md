@@ -86,9 +86,9 @@ Las pruebas de Node cubren el paso 35 a 36 y el reinicio 70 a 1 con cuatro estre
 1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Queda ampliar las pruebas a otras semillas, varios objetos consecutivos, mejoras con dos disparos y estados que sobreviven al cambio de fase.
 2. **Partidas completas.** Contrastar una victoria desde el inicio hasta la siguiente fase con los mismos mandos, incluyendo recogidas en movimiento. El port deja el mando en reposo durante los últimos 128 fotogramas tras eliminar la oleada. En la derrota aún congela parte de la simulación.
 3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, sincronización de la demostración y el récord, transición del editor a la campaña, entrada y salida de pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
-4. **Segundo jugador.** En 2 PLAYER se comparten el tablero y la base en un dispositivo. La selección de $CA74 permite seis enemigos y $C3A9 reduce el contador en 20 fotogramas. $DE8E reparte la persecución entre los dos tanques. Queda comparar secuencias largas con dos mandos, la sincronización de apariciones y las colisiones simultáneas. El modo en línea sigue pendiente.
+4. **Segundo jugador.** En 2 PLAYER se comparten el tablero y la base en un dispositivo. La selección de $CA74 permite seis enemigos y $C3A9 reduce el contador en 20 fotogramas. $DE8E reparte la persecución entre los dos tanques. Queda comparar secuencias largas con dos mandos, la sincronización de apariciones y las colisiones simultáneas. El cooperativo en línea usa el motor clásico. Se comparan 1.200 pasos con entradas retrasadas y entregas en ráfagas entre dos instancias del port.
 
-La cámara libre, la geometría de los enemigos, los controles táctiles, la pantalla completa y los accesos rápidos son adaptaciones intencionadas. Su comportamiento se prueba por separado.
+La cámara libre, el giro sin desplazamiento lateral, el juego en red, la geometría de los enemigos, los controles táctiles, la pantalla completa y los accesos rápidos son adaptaciones intencionadas. Su comportamiento se prueba por separado.
 
 ## Cómo repetir la auditoría
 

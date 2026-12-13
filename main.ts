@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {connectRoom} from './online'
 import {Construction,blankMap,padKeys} from './construction'
 import {sightOffset} from './aim'
 import {terrainPixels} from './scenery'
@@ -20,7 +21,7 @@ const canvas=document.querySelector('canvas')!
 const c=canvas.getContext('2d')!
 const gold='#ffcc54', white='#fff2d6', dark='#100e21', muted='#baaec9'
 const names=['Ladrillo derecho','Ladrillo inferior','Ladrillo izquierdo','Ladrillo superior','Ladrillo','Acero derecho','Acero inferior','Acero izquierdo','Acero superior','Acero','Agua','Bosque','Hielo','Vacío']
-type Screen='demo'|'record'|'closing'|'opening'|'stage'|'ending'|'over'|'result'|'title'|'editor'|'play'|'pause'
+type Screen='online'|'demo'|'record'|'closing'|'opening'|'stage'|'ending'|'over'|'result'|'title'|'editor'|'play'|'pause'
 type Action=()=>void
 type Target={x:number,y:number,w:number,h:number,action:Action,index?:number}
 let screen:Screen='title', focus=0, level=0
@@ -75,7 +76,13 @@ function animateTally(now:number){
  else if(world.game.outcome!=='VICTORIA')goto('over')
  else play(true,world.retro,true)
 }
-function goto(next:Screen){
+function goto(next:Screen,remote=false){
+ if(next==='title'||next==='editor')disconnect()
+ // The host serializes pause requests against the end of the stage.
+ if(room&&((screen==='play'&&next==='pause')||(screen==='pause'&&next==='play'))){
+   if(room.pads.host||!remote)room.pause(next==='pause')
+   if(!room.pads.host&&!remote)return
+ }
  cancelAnimationFrame(animation)
  sceneStart=performance.now()
  sceneFrame=next==='title'?240:0
@@ -138,7 +145,7 @@ function play(combat=false,retro=false,advance=false){
        if(world?.game.combat)sound.motor(world.moving())
        draw()
      }
-   },{rules,wave:waves[difficulty-1],number:difficulty,round,constructed,coop:combat&&retro&&coop},retro,sprite)
+   },{rules,wave:waves[difficulty-1],number:difficulty,round,constructed,coop:combat&&retro&&coop},retro,sprite,room?.pads)
    if(previous)world.game.inherit(previous)
    if(combat){
      world.game.sound=id=>sound.play(id)
@@ -282,6 +289,80 @@ function title(){
  }
  targets.push({x:w-42,y:0,w:42,h:38,action:full})
 }
+let room:ReturnType<typeof connectRoom>|undefined
+let lobby:'choose'|'digits'|'waiting'|'connecting'='choose'
+let roomCode=''
+function disconnect(){
+ room?.close()
+ room=undefined
+}
+function online(){
+ disconnect()
+ lobby='choose'
+ roomCode=''
+ goto('online')
+}
+function join(code:string){
+ sound.unlock()
+ lobby='connecting'
+ draw()
+ try{
+   room=connectRoom(level,code,{
+     waiting(id){roomCode=id;lobby='waiting';draw()},
+     start(stage){
+       level=stage;prepared=false;coop=true
+       play(true,true)
+     },
+     pause(paused){
+       if((screen==='play'||screen==='opening')&&paused)goto('pause',true)
+       else if(screen==='pause'&&!paused)goto('play',true)
+     },
+     error(reason){
+       if(screen==='over'||(screen==='result'&&world?.game.outcome!=='VICTORIA')){disconnect();return}
+       if(screen==='online')online()
+       else leave('title')
+       notify(reason)
+     }
+   })
+ }catch{online();notify('WEBRTC NO DISPONIBLE')}
+}
+function enterDigit(d:string){
+ if(d==='<')roomCode=roomCode.slice(0,-1)
+ else if(d==='OK'){
+   if(roomCode.length===8)join(roomCode)
+   return
+ }else if(roomCode.length<8)roomCode+=d
+ draw()
+}
+function drawRoom(){
+ const x=w/2,y=h/2
+ rect(0,0,w,h,'#000')
+ text('2 PLAYER ONLINE',x,y-113,gold,12,'center')
+ if(lobby==='choose'){
+   text('STAGE '+number(),x,y-73,white,9,'center')
+   menu(x-61,y-38,[['CREAR SALA',()=>join('')],['UNIRSE CON CÓDIGO',()=>{lobby='digits';draw()}],['VOLVER',()=>goto('stage')]])
+   text('I  AMARILLO    II  VERDE',x,y+51,white,8,'center')
+   text('WEBRTC · PEERJS · STUN GOOGLE',x,y+76,muted,7,'center')
+   text('JUEGA CON GENTE DE CONFIANZA',x,y+90,muted,7,'center')
+   return
+ }
+ if(lobby==='digits'){
+   text(roomCode.padEnd(8,'-'),x,y-79,white,16,'center')
+   ;['1','2','3','4','5','6','7','8','9','<','0','OK'].forEach((d,i)=>{
+     const left=x-87+i%3*60,top=y-50+Math.floor(i/3)*34
+     rect(left,top,54,30,'#382b49')
+     text(d,left+27,top+10,d==='OK'?gold:white,10,'center')
+     targets.push({x:left,y:top,w:54,h:30,action:()=>enterDigit(d)})
+   })
+ }else if(lobby==='waiting'){
+   text('COMPARTE ESTE CÓDIGO',x,y-62,white,9,'center')
+   text(roomCode,x,y-28,gold,22,'center')
+   text('ESPERANDO AL JUGADOR II',x,y+22,white,8,'center')
+   text('STAGE '+number(),x,y+48,muted,8,'center')
+ }else text('CONECTANDO...',x,y-12,white,10,'center')
+ button('CANCELAR',x-56,y+96,112,online)
+}
+
 function stage(){
  rect(0,0,w,h,'#747474')
  const x=Math.round(w/2),y=Math.round(h/2)
@@ -297,10 +378,11 @@ function stage(){
    text(dir<0?'<':'>',left,y-4,(dir<0?prepared||(!hasMap&&!level):level===34)?'#555':'#000',8,'center')
    targets.push({x:left-20,y:y-18,w:40,h:36,action:()=>selectNumber(dir)})
  }
- text('START',x,y+41,'#000',8,'center')
- text('MENÚ',x,y+76,'#202020',8,'center')
- targets.push({x:x-40,y:y-18,w:80,h:78,action:()=>play(true,retroChoice)})
- targets.push({x:x-40,y:y+64,w:80,h:32,action:()=>goto('title')})
+ text(coop?'START LOCAL':'START',x,y+38,'#000',8,'center')
+ if(coop)button(touch?'ONLINE':'ONLINE  [O]',x-62,y+59,124,online)
+ text('MENÚ',x,y+(coop?95:76),'#202020',8,'center')
+ targets.push({x:x-48,y:y-18,w:96,h:74,action:()=>play(true,retroChoice)})
+ targets.push({x:x-40,y:y+(coop?84:64),w:80,h:32,action:()=>goto('title')})
 }
 function selectNumber(delta:number){
  const index=Math.max(hasMap?-1:0,Math.min(34,(prepared?-1:level)+delta))
@@ -390,7 +472,7 @@ const fingers=new Map<number,{second?:boolean,kind:'move'|'aim'|'fire',last:numb
 function control(e:PointerEvent,x:number,y:number){
  if(!world)return
  const {game,input}=world
- if(game.second&&e.pointerType!=='mouse'){
+ if(game.second&&!room&&e.pointerType!=='mouse'){
    if(e.type==='pointerdown'){
      const second=x>w/2
      const pos=duoControls(second)
@@ -461,6 +543,7 @@ function hud(){
    const width=Math.round(256*scale),height=Math.round(240*scale)
    rect(0,0,w,h,'#666')
    c.drawImage(frame,Math.round((w-width)/2),Math.round((available-height)/2),width,height)
+   if(room)text(room.pads.host?'I':'II',12,12,room.pads.host?gold:'#80d329',10)
  }else if(game.combat){
    // Exactly half resolution keeps every 8×8 tile on a 4×4 pixel grid.
    const size=field.width/2
@@ -489,7 +572,7 @@ function hud(){
    if(game.lives<3&&game.shield>2.65)rect(0,0,w,h,'#ff442231')
  }
  if(touch&&screen==='play'){
-   if(game.second){
+   if(game.second&&!room){
      for(const second of [false,true]){
        const {x,y,fx,fy}=duoControls(second)
        const pad=second?world.input2:input,color=second?'#80d329':gold
@@ -517,6 +600,7 @@ function draw(){
  c.clearRect(0,0,w,h)
  if(screen==='title'||screen==='closing')title()
  if(screen==='stage')stage()
+ if(screen==='online')drawRoom()
  if(screen==='over'||screen==='demo'||screen==='record'){
    rect(0,0,w,h,'#000')
    const scale=Math.min(w/256,h/240)
@@ -571,13 +655,13 @@ function draw(){
    menu(x+15,y+35,[['CONTINUAR',()=>goto('play')],['EDITOR DE NIVELES',()=>{custom=!!world?.game.stage.constructed;leave('editor')}],
      [document.fullscreenElement?'MODO VENTANA':'PANTALLA COMPLETA',full],
      [sound.muted?'SONIDO  OFF':'SONIDO  ON',()=>{sound.toggle();draw()}],['MENÚ PRINCIPAL',()=>leave('title')]])
-   text(world?.game.second?(touch?'I  CONTROLES IZQUIERDOS':'I  WASD + ESPACIO'):world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'WASD MOVER · RATÓN GIRAR',w/2,y+133,muted,8,'center')
-   text(world?.game.second?(touch?'II  CONTROLES DERECHOS':'II  FLECHAS + INTRO'):world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
+   text(world?.game.second&&!room?(touch?'I  CONTROLES IZQUIERDOS':'I  WASD + ESPACIO'):world?.retro?(touch?'DISCO PARA MOVER':'FLECHAS O WASD PARA MOVER'):touch?'IZQUIERDA MOVER · DESLIZA GIRAR':'W/S MOVER · A/D O RATÓN GIRAR',w/2,y+133,muted,8,'center')
+   text(world?.game.second&&!room?(touch?'II  CONTROLES DERECHOS':'II  FLECHAS + INTRO'):world?.game.combat?(touch?'BOTÓN AMARILLO PARA DISPARAR':'CLIC O ESPACIO PARA DISPARAR'):'EXPLORACIÓN',w/2,y+148,muted,8,'center')
  }
  if(message && performance.now()<until){
    rect(0,h-28,w,28,dark);text(message,w/2,h-18,gold,8,'center')
  }
- const label='Battle City · '+screen+' · Nivel '+number()
+ const label='Battle City · '+screen+' · Nivel '+number()+(screen==='online'?' · '+lobby+' '+roomCode:'')
  if(canvas.getAttribute('aria-label')!==label)canvas.setAttribute('aria-label',label)
 }
 function pointer(e:PointerEvent){
@@ -615,7 +699,18 @@ window.onkeydown=e=>{
  if(screen==='demo'||screen==='record'){leave('title');return}
  if(screen==='over'&&(k==='Enter'||k==='Space')){finishOver();return}
  if(screen==='title')sceneStart=performance.now()-4000
+ if(screen==='online'){
+   if(k==='Escape'){if(lobby==='choose')goto('stage');else online();return}
+   if(lobby==='digits'){
+     if(/^[0-9]$/.test(e.key))enterDigit(e.key)
+     if(k==='Backspace')enterDigit('<')
+     if(k==='Enter')enterDigit('OK')
+     return
+   }
+   if(lobby!=='choose')return
+ }
  if(screen==='stage'){
+   if(coop&&k==='KeyO'){online();return}
    if(k==='Escape')goto('title')
    if(k==='ArrowLeft'||k==='ArrowDown'||k==='KeyB')selectNumber(-1)
    if(k==='ArrowRight'||k==='ArrowUp'||k==='KeyA')selectNumber(1)

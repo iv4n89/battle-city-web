@@ -14,3 +14,10 @@ export function drivePad(x:number,z:number,yaw:number){
  const local=Math.abs(x)>=Math.abs(z)?(x>0?3:1):(z>0?2:0)
  return [16,64,32,128][(heading(yaw)+local)&3]
 }
+
+// A horizontal input turns the camera. Only the longitudinal input drives.
+export function tankDrive(yaw:number,turn:number,throttle:number,dt:number){
+ const steering=Math.abs(turn)<.2?0:Math.max(-1,Math.min(1,turn))
+ const angle=yaw-steering*dt*2
+ return {angle,pad:drivePad(0,throttle,angle)}
+}

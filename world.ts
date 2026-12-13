@@ -1,4 +1,5 @@
-import {drivePad,fieldOfView} from './aim'
+import type {Pads} from './pads'
+import {tankDrive,drivePad,fieldOfView} from './aim'
 import {tankGeometry} from './tanks'
 import {blastFrame,large} from './effects'
 import * as T from 'three'
@@ -177,7 +178,7 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
    }
  }
 }
-export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void,stage:Stage,retro:boolean,sprite:Sprite){
+export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void,stage:Stage,retro:boolean,sprite:Sprite,net?:Pads){
  const game=new Match(level,stage,combat)
  if(!retro)game.viewYaw=0
  if(combat)game.beginStage()
@@ -201,24 +202,36 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
    last=now
    if(paused){pending=0;return}
    const dt=1/60
+   if(net&&net.backlog>3)pending=Math.max(pending,Math.min(12,net.backlog-1)*dt)
    while(pending>=dt&&!game.outcome){
      pending-=dt
      const p=game.player
      let x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
-     if(retro){
-       if(!game.second){x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')}
-     }else if(game.active)game.viewYaw=game.aimYaw+axis('ArrowLeft','ArrowRight')*dt*2
+     if(!game.second||net){x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')}
+     let direction=drivePad(x,z,0)
+     if(!retro){
+       const drive=tankDrive(game.aimYaw,x,z,dt)
+       if(game.active)game.viewYaw=drive.angle
+       direction=drive.pad
+     }
      if(combat){
-       const direction=drivePad(x,z,game.viewYaw??0)
        const buttons=Number(input.tap||input.fire||keys.has('Space'))|(retro&&keys.has('KeyX')?2:0)
        const dir2=game.second?drivePad(axis('ArrowRight','ArrowLeft')+input2.x,axis('ArrowDown','ArrowUp')+input2.z,0):0
        const fire2=Number(input2.tap||input2.fire||keys.has('Enter')||keys.has('NumpadEnter'))|(keys.has('ShiftRight')?2:0)
-       game.classicTick(direction|buttons,!retro,dir2|fire2)
-       moving=!!direction&&(game.active||!!game.star)||!!dir2&&!!(game.second?.active||game.second?.star)
+       if(net){
+         const pair=net.step(direction|buttons|fire2)
+         input.tap=false
+         if(pair===undefined){pending=0;break}
+         game.classicTick(pair&255,false,pair>>8)
+         moving=!!(pair&0xf0f0)
+       }else{
+         game.classicTick(direction|buttons,!retro,dir2|fire2)
+         moving=!!direction&&(game.active||!!game.star)||!!dir2&&!!(game.second?.active||game.second?.star)
+       }
      }else{
-       const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
+       const scale=dt*2.7/Math.max(1,Math.abs(z))
        const sin=Math.sin(game.aimYaw),cos=Math.cos(game.aimYaw)
-       moving=game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
+       moving=game.move(p,z*sin*scale,z*cos*scale)
      }
      input.tap=input2.tap=false
    }

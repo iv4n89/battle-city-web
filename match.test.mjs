@@ -574,3 +574,54 @@ test('los enemigos reparten la persecución entre los tanques vivos',()=>{
    assert.deepEqual(g.bots.map(b=>b.state),expected)
  }
 })
+
+test('en primera persona el eje lateral solo gira, incluso al retroceder',async()=>{
+ const {tankDrive}=await import('./aim.ts')
+ for(let i=-720;i<=720;i++){
+   for(const turn of [-1,0,1]){
+     const yaw=i*Math.PI/180
+     const {angle,pad}=tankDrive(yaw,turn,0,1/60)
+     assert.equal(pad,0)
+     assert.equal(Math.sign(yaw-angle),turn)
+     for(const z of [-1,1])assert.equal(tankDrive(yaw,turn,z,1/60).pad,drivePad(0,z,angle))
+   }
+ }
+})
+
+test('online reproduce cada paso de ambos mandos pese a retrasos y ráfagas',async()=>{
+ const {Pads}=await import('./pads.ts')
+ const sent=[],inputs=[]
+ const host=new Pads(true,n=>sent.push(n)),guest=new Pads(false,n=>inputs.push(n))
+ const a=duo(),b=duo()
+ const view=g=>[g.frame,g.player,g.second.player,g.score,g.second.score,g.reserve,g.bots,g.shots,[...g.damage],g.outcome]
+ const snapshots=[]
+ function consume(pad){
+   const pair=guest.step(pad)
+   if(pair===undefined)return
+   b.classicTick(pair&255,false,pair>>8)
+   assert.deepEqual(view(b),snapshots.shift())
+ }
+ for(let tick=0;tick<1200;tick++){
+   consume((tick%64<32?16:128)|Number(tick%21===0))
+   if(tick%4===0)for(const value of inputs.splice(0))host.receive(value)
+   const pair=host.step((tick%96<48?64:32)|Number(tick%19===0))
+   a.classicTick(pair&255,false,pair>>8)
+   snapshots.push(structuredClone(view(a)))
+   if(tick%7===0){
+     for(const value of sent.splice(0))guest.receive(value)
+     while(guest.backlog>2)consume(0)
+   }
+ }
+ for(const value of sent)guest.receive(value)
+ while(guest.backlog)consume(0)
+ assert.equal(snapshots.length,0)
+})
+test('online conserva disparos breves y libera los controles al pausar',async()=>{
+ const {Pads}=await import('./pads.ts')
+ const host=new Pads(true,()=>{})
+ host.receive(17);host.receive(16)
+ assert.equal(host.step(0),17<<8)
+ assert.equal(host.step(0),16<<8)
+ host.resetInput()
+ assert.equal(host.step(0),0)
+})
