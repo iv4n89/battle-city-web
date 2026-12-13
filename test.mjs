@@ -100,3 +100,38 @@ test('intermitencia de pausa y desplazamiento de GAME OVER',()=>{
  assert.equal(overlay('ending',127)[0][0],105)
  assert.deepEqual(overlay('ending',256),overlay('ending',127))
 })
+
+test('la demo contiene todos los patrones de fondo y sprites de cada fotograma',()=>{
+ const {stream,length,patterns}=JSON.parse(readFileSync('demo.json'))
+ const bytes=Buffer.from(stream,'base64')
+ let pos=0
+ assert.equal(length,3041)
+ for(let frame=0;frame<length;frame++){
+   assert.ok(bytes[pos++]<3)
+   const count=bytes.readUInt16BE(pos);pos+=2
+   for(let n=0;n<count;n++){
+     const offset=bytes.readUInt16BE(pos);pos+=2
+     assert.ok(offset<1024)
+     const id=bytes[pos++]
+     if(offset<960)assert.equal(patterns[256+id].length,64)
+   }
+   const size=bytes[pos++]
+   assert.equal(size%4,0)
+   for(let n=0;n<size;n+=4){
+     const code=bytes[pos+1],top=(code&254)+256*(code&1)
+     assert.equal(patterns[top].length+patterns[top+1].length,128)
+     pos+=4
+   }
+ }
+ assert.equal(pos,bytes.length)
+})
+
+test('el récord se alinea a la derecha y conserva el rótulo',async()=>{
+ const {recordMap}=await import('./record.ts')
+ const art=JSON.parse(readFileSync('game.json')).presentation.record
+ const cells=recordMap(art,20100)
+ assert.deepEqual(cells.slice(0,416),art.heading.slice(0,416))
+ assert.ok(cells.slice(416).some(Boolean))
+ assert.ok(cells.slice(416).every((v,i)=>!v||i%32>=10))
+ assert.equal(cells.length,960)
+})

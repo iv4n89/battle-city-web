@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {makeDemo,demoFrames} from './demo'
 import {makeHud} from './hud'
 import {tallyAt} from './tally'
 import {campaign} from './campaign'
@@ -16,7 +17,7 @@ const canvas=document.querySelector('canvas')!
 const c=canvas.getContext('2d')!
 const gold='#ffcc54', white='#fff2d6', dark='#100e21', muted='#baaec9'
 const names=['Ladrillo derecho','Ladrillo inferior','Ladrillo izquierdo','Ladrillo superior','Ladrillo','Acero derecho','Acero inferior','Acero izquierdo','Acero superior','Acero','Agua','Bosque','Hielo','Vacío']
-type Screen='closing'|'opening'|'stage'|'ending'|'over'|'result'|'title'|'editor'|'play'|'pause'
+type Screen='demo'|'record'|'closing'|'opening'|'stage'|'ending'|'over'|'result'|'title'|'editor'|'play'|'pause'
 type Action=()=>void
 type Target={x:number,y:number,w:number,h:number,action:Action,index?:number}
 let screen:Screen='title', focus=0, level=0, brush=4, cell=84
@@ -53,6 +54,11 @@ function notify(value:string){
  message=value;until=performance.now()+2400
  setTimeout(draw,2450);draw()
 }
+let demo:ReturnType<typeof makeDemo>
+let recordImages:HTMLCanvasElement[]
+let recordFrames=0
+let nes:Record<number,string>
+const reduced=matchMedia('(prefers-reduced-motion: reduce)')
 let classicHud:ReturnType<typeof makeHud>
 let pauseOptions=false
 let endingFrames=0
@@ -82,7 +88,12 @@ function goto(next:Screen){
    if(world.game.outcome!=='VICTORIA')sound.play(7,world.game.lives?11:8)
  }
  if(next==='over'){sound.clear();sound.play(24,25,26)}
- if(['title','closing','opening','ending','over'].includes(next))animation=requestAnimationFrame(animate)
+ if(next==='record'){
+   sound.clear();sound.play(21,22,23)
+   recordImages=sheets.highScore(best,nes)
+   recordFrames=sound.tracks[21].notes.reduce((sum,n)=>sum+n[0],0)
+ }
+ if(['title','demo','record','closing','opening','ending','over'].includes(next))animation=requestAnimationFrame(animate)
  pauseOptions=false
  if(next==='pause'){
    sound.clear();sound.play(0)
@@ -90,7 +101,7 @@ function goto(next:Screen){
  }else if(screen==='pause'&&next==='play')sound.play(0)
  if(next==='result'&&world){
    lastScore=world.game.score
-   best=Math.max(best,lastScore)
+   if(world.game.outcome!=='VICTORIA')best=Math.max(best,lastScore)
    tally=lastCount=0;tallyStart=performance.now()
    animation=requestAnimationFrame(animateTally)
    sound.clear()
@@ -161,7 +172,11 @@ function animate(now:number){
  animation=0
  const frame=Math.max(0,Math.floor((now-sceneStart)*60/1000))
  if(screen==='title'){
+   if(frame>=240+640){goto('demo');return}
    if(frame>>2!==sceneFrame>>2||frame<241){sceneFrame=frame;draw()}
+ }else if(screen==='demo'||screen==='record'){
+   if(frame>=(screen==='demo'?demoFrames:recordFrames)){leave('title');return}
+   if(frame!==sceneFrame){sceneFrame=frame;draw()}
  }else if(screen==='closing'&&frame>=16){goto('stage');return}
  else if(screen==='opening'&&frame>=16){goto('play');return}
  else if(screen==='pause'&&world?.retro&&!pauseOptions){
@@ -176,11 +191,14 @@ function animate(now:number){
    sceneFrame=frame
    draw()
  }else if(screen==='over'){
-   if(frame>=108){leave('title');return}
+   if(frame>=108){finishOver();return}
  }
  else if(screen==='opening'||screen==='closing'){sceneFrame=frame;draw()}
  else return
  animation=requestAnimationFrame(animate)
+}
+function finishOver(){
+ leave(lastScore>record?'record':'title')
 }
 function selectStage(retro:boolean){
  sound.unlock()
@@ -397,11 +415,12 @@ function draw(){
  c.clearRect(0,0,w,h)
  if(screen==='title'||screen==='closing')title()
  if(screen==='stage')stage()
- if(screen==='over'){
+ if(screen==='over'||screen==='demo'||screen==='record'){
    rect(0,0,w,h,'#000')
    const scale=Math.min(w/256,h/240)
-   c.drawImage(sheets.over,(w-256*scale)/2,(h-240*scale)/2,256*scale,240*scale)
-   targets.push({x:0,y:0,w,h,action:()=>leave('title')})
+   const image=screen==='demo'?demo(sceneFrame):screen==='record'?recordImages[reduced.matches?3:sceneFrame&3]:sheets.over
+   c.drawImage(image,(w-256*scale)/2,(h-240*scale)/2,256*scale,240*scale)
+   targets.push({x:0,y:0,w,h,action:screen==='over'?finishOver:()=>leave('title')})
  }
  if(screen==='ending'||screen==='opening')hud()
  if(screen==='ending'&&world&&!world.retro&&world.game.outcome!=='VICTORIA'){
@@ -462,7 +481,7 @@ function pointer(e:PointerEvent){
  if(!levels.length)return
  if(screen==='play'&&(!hit||fingers.has(e.pointerId))){control(e,x,y);return}
  if(hit){
-   if(hit.index!==undefined && focus!==hit.index){focus=hit.index;draw()}
+   if(hit.index!==undefined && focus!==hit.index){focus=hit.index;if(screen==='title')sceneStart=performance.now()-4000;draw()}
    if(e.type==='pointerdown')hit.action()
  }else if(screen==='editor' && x>=boardX&&x<boardX+208&&y>=boardY&&y<boardY+208){
    cell=Math.floor((y-boardY)/16)*13+Math.floor((x-boardX)/16)
@@ -484,7 +503,9 @@ window.onkeydown=e=>{
  if(k==='Space'||k.startsWith('Arrow'))e.preventDefault()
  if(e.repeat && ['Escape','Enter','KeyP'].includes(k))return
  if(screen==='title'&&sceneFrame<240){skipIntro();return}
- if(screen==='over'&&(k==='Enter'||k==='Space')){leave('title');return}
+ if(screen==='demo'||screen==='record'){leave('title');return}
+ if(screen==='over'&&(k==='Enter'||k==='Space')){finishOver();return}
+ if(screen==='title')sceneStart=performance.now()-4000
  if(screen==='stage'){
    if(k==='Escape')goto('title')
    if(k==='ArrowLeft'||k==='ArrowDown'||k==='KeyB')selectNumber(-1)
@@ -542,7 +563,7 @@ async function loadData(){
      // Pages origin and frame before returning the asset bundle.
      window.parent.postMessage('battle-city:ready:v1','*')
    })
-   if((payload as {presentation?:Partial<Screens>}|null)?.presentation?.flag)return payload
+   if((payload as {presentation?:Partial<Screens>}|null)?.presentation?.record)return payload
  }
  const url=pages?new URL('./game.json',import.meta.url):document.querySelector<HTMLMetaElement>('#data')?.content ?? './local.json'
  const response=await fetch(url)
@@ -559,8 +580,9 @@ async function start(){
  sheets.scores(lastScore,best)
  sound.tracks=data.tracks
  rules=data.rules;waves=data.waves;sprite=spriteCache(data.sprites,rules.palettes)
- const nes:Record<number,string>={0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666',
+ nes={0x30:'#fcfcfc',0x0f:'#000000',0x17:'#994e00',0x06:'#6c0600',0x00:'#666666',
    0x3c:'#a4e4fc',0x10:'#adadad',0x12:'#1c2cbb',0x29:'#80d329',0x09:'#287300',0x0b:'#154500',0x04:'#440064',0x16:'#df3018',0x20:'#fff'}
+ demo=makeDemo(data.scenery.palettes,rules.palettes,nes)
  classicHud=makeHud(data.presentation,data.scenery.palettes.slice(0,4).map(code=>nes[code]),
    rules.palettes.slice(12,16).map(code=>nes[code]))
  function emblem(colors:string[],pattern=data.eagle){

@@ -33,6 +33,10 @@ Cada partida reserva espacio para la base, sus defensas y los puntos de aparici�
 
 ## Controles
 
+Tras unos 11 segundos de inactividad en la portada ya desplegada aparece la demostración de dos tanques. Toca la pantalla o pulsa Intro para volver. El navegador dibuja la secuencia de `demo.json` a 60 fotogramas por segundo. Para regenerarla desde tu copia, instala py65 1.2.0 y ejecuta `python attract.py juego.nes`.
+
+Al terminar la partida, si superas el récord de la sesión (inicialmente 20.000 puntos), verás HISCORE después de GAME OVER. La opción de movimiento reducido del sistema deja fijo el color del rótulo.
+
 La portada, el editor y la pausa se dibujan en el juego. Pulsa **F** o elige **Pantalla completa** en el menú. El navegador requiere una interacción para ocultar sus barras.
 
 - **Sonido** — Pulsa M o usa la opción de sonido en pausa. Web Audio se activa al iniciar una partida.

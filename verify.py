@@ -472,3 +472,26 @@ for frame in range(1,257):
         frames.append([name,frame,ram[512:512+ram[13]]])
 subprocess.run(['node','--experimental-strip-types','verify-hud.mjs'],
                input=json.dumps([states,frames]),text=True,check=True)
+
+# $D97D checks the final score. $C44B and $D951 build the record screen.
+records=[]
+for score in [19900,20000,20100,98760,100000,1234567]:
+    cpu=MPU(memory=PatternMemory([0]*65536))
+    ram=cpu.memory
+    ram[0xc000:]=Path(sys.argv[1]).read_bytes()[16:16400]
+    ram[0x15:0x1d]=list(map(int,f'{score:07d}'))+[255]
+    ram[0x3d:0x45]=[0,0,2,0,0,0,0,255]
+    hud_call(0xd97d)
+    assert bool(cpu.y)==(score>20000)
+    if cpu.y:
+        cpu.pc=0xc45b
+        for _ in range(120000):
+            if cpu.pc==0xc471:
+                break
+            cpu.step()
+        else:
+            raise RuntimeError(hex(cpu.pc))
+        records.append([score,ram[0x400:0x7c0]])
+subprocess.run(['node','--experimental-strip-types','verify-record.mjs'],
+               input=json.dumps(records),text=True,check=True)
+print('6 comparaciones de récord y 4 pantallas verificadas')

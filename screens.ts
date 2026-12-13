@@ -1,5 +1,6 @@
+import {recordMap,type RecordArt} from './record'
 export type Screens={
- title:number[], over:number[], labels:number[][], palette:number[], glyphs:number[][], flag:number[][]
+ record:RecordArt,title:number[], over:number[], labels:number[][], palette:number[], glyphs:number[][], flag:number[][]
 }
 
 // Draw the cartridge's 32 x 30 background tile grid at its native resolution.
@@ -101,5 +102,20 @@ export function makeScreens(data:Screens){
    if(total!==null)numeric(14,23,total)
    return result
  }
- return {title,over,scores,stageLabel,results}
+ function highScore(score:number,nes:Record<number,string>){
+   const cells=recordMap(data.record,score)
+   return data.record.palettes.map(palette=>{
+     const image=banner([])
+     const ctx=image.getContext('2d')!
+     cells.forEach((id,i)=>{
+       if(!id)return
+       data.glyphs[id].forEach((v,j)=>{
+         ctx.fillStyle=nes[palette[v]]
+         ctx.fillRect((i%32)*8+j%8,(i>>5)*8+(j>>3),1,1)
+       })
+     })
+     return image
+   })
+ }
+ return {title,over,scores,stageLabel,results,highScore}
 }

@@ -10,10 +10,10 @@ export function enemyFrame(game:Match,b:Bot,relative=0){
  const direction=Math.round((b.yaw-relative)*2/Math.PI)&3
  return [b.code+direction*8+b.tread,palette]
 }
-export function spriteCache(patterns:Record<number,number[]>,palette:number[]):Sprite{
- const rgb:Record<number,string>={0x18:'#ac7c00',0x27:'#fcb044',0x38:'#fce4a0',
+export const spriteColors:Record<number,string>={0x18:'#ac7c00',0x27:'#fcb044',0x38:'#fce4a0',
    0x0a:'#005200',0x1b:'#00a844',0x3b:'#a0f4bd',0x0c:'#004058',0x10:'#adadad',
    0x20:'#fff',0x04:'#440064',0x16:'#df3018'}
+export function spriteCache(patterns:Record<number,number[]>,palette:number[]):Sprite{
  const cache=new Map<number,HTMLCanvasElement>()
  return (code,pal)=>{
    const key=code*4+pal
@@ -24,7 +24,7 @@ export function spriteCache(patterns:Record<number,number[]>,palette:number[]):S
      const ctx=tile.getContext('2d')!
      patterns[code].forEach((v,i)=>{
        if(!v)return
-       ctx.fillStyle=rgb[palette[4*pal+v]]
+       ctx.fillStyle=spriteColors[palette[4*pal+v]]
        ctx.fillRect(i%16,i>>4,1,1)
      })
      cache.set(key,tile)
