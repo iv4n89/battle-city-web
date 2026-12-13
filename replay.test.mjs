@@ -59,3 +59,23 @@ for(const [name,[stages,inputs]] of Object.entries(scenarios)){
     assert.equal(hash.digest('hex'),reference[name])
   })
 }
+
+test('las dos vistas coinciden al avanzar y disparar en los 35 mapas',async()=>{
+ const {drivePad}=await import('./aim.ts')
+ for(const number of sweep){
+   const make=()=>new Match(levels[number-1],{number,rules,wave:waves[number-1]})
+   const top=make(),fps=make()
+   top.beginStage();fps.beginStage()
+   fps.viewYaw=Math.PI/8
+   for(const pad of scenarios.fire[1]){
+     top.classicTick(pad)
+     fps.classicTick(drivePad(0,pad&16?-1:0,fps.viewYaw)|(pad&1),true)
+     assert.deepEqual(fps.player,top.player)
+     assert.deepEqual(fps.shots,top.shots)
+     assert.deepEqual(fps.bots,top.bots)
+     assert.deepEqual(fps.damage,top.damage)
+     assert.equal(fps.score,top.score)
+     assert.equal(fps.outcome,top.outcome)
+   }
+ }
+})

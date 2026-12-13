@@ -372,7 +372,7 @@ document.addEventListener('pointerlockchange',()=>{
 })
 document.addEventListener('mousemove',e=>{
  if(screen==='play'&&world&&!world.retro&&world.game.active)
-   world.game.player.yaw-=e.movementX*.003
+   world.game.viewYaw=world.game.aimYaw-e.movementX*.003
 })
 const fingers=new Map<number,{kind:'move'|'aim'|'fire',last:number}>()
 function control(e:PointerEvent,x:number,y:number){
@@ -398,7 +398,7 @@ function control(e:PointerEvent,x:number,y:number){
    const dx=x-56,dz=y-h+58,scale=Math.max(29,Math.hypot(dx,dz))
    input.x=dx/scale;input.z=dz/scale
  }else if(finger.kind==='aim'&&!world.retro&&game.active){
-   game.player.yaw-=(e.clientX-finger.last)*3.6/innerWidth
+   game.viewYaw=game.aimYaw-(e.clientX-finger.last)*3.6/innerWidth
    finger.last=e.clientX
  }
 }
@@ -429,7 +429,6 @@ function hud(){
    rect(0,0,w,h,'#666')
    c.drawImage(frame,Math.round((w-width)/2),Math.round((available-height)/2),width,height)
  }else if(game.combat){
-   const {player:p}=game
    // Exactly half resolution keeps every 8×8 tile on a 4×4 pixel grid.
    const size=field.width/2
    rect(8,8,size+6,size+6,'#666')
@@ -438,7 +437,7 @@ function hud(){
    rect(stats,8,124,34,'#100e21ce')
    text('VIDAS '+game.lives+' '+game.score,stats+6,14,game.shield>0?'#64ffe2':gold)
    text('ENEMIGOS '+(game.reserve+game.bots.length),stats+6,28)
-   const aim=Math.round(cx+sightOffset(p.yaw,h))
+   const aim=Math.round(cx+sightOffset(game.aimYaw,h))
    if(aim<10||aim>w-10)text(aim<10?'<':'>',aim<10?10:w-10,cy-5,gold,10,'center')
    else{
      for(const d of [-9,4]){

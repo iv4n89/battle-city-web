@@ -50,7 +50,7 @@ export function classic(c:CanvasRenderingContext2D,game:Match,level:number[],ima
    draw(bot.x,bot.z,code,pal)
  }
  if(game.star)draw(p.x,p.z,game.star,3)
- if(game.active)draw(p.x,p.z,game.power*32+(Math.round(p.yaw*2/Math.PI)&3)*8+game.tread,0)
+ if(game.active)draw(p.x,p.z,game.power*32+(Math.round(game.aimYaw*2/Math.PI)&3)*8+game.tread,0)
  if(game.active&&game.shield>0)draw(p.x,p.z,0x29+((f&2)<<1),2)
  for(const s of game.shots){
    const dir=Math.round(Math.atan2(-s.dx,-s.dz)*2/Math.PI)&3

@@ -2,6 +2,7 @@ import {readFileSync} from 'node:fs'
 import {tallyAt} from './tally.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import {drivePad} from './aim.ts'
 import {Match,index} from './match.ts'
 const stage={number:1,wave:Array(20).fill(128),rules:{directions:Array(18).fill(160),columns:[6.5,12.5,.5],carriers:[4,11,18],points:[100,200,300,400],drops:[0,1,2,3,4,5,4,3]}}
 const empty=()=>Array(169).fill(13)
@@ -417,15 +418,16 @@ test('cada aparición despeja solo su propia casilla de hielo',()=>{
 
 test('el disparo sigue la dirección cardinal más cercana con cualquier giro de cámara',()=>{
  const game=new Match(empty(),stage)
- for(const free of [false,true]){
-   game.freeDrive=free
+ for(const camera of [false,true]){
    for(let degrees=-720;degrees<=720;degrees++){
-     game.player.yaw=degrees*Math.PI/180
+     const yaw=degrees*Math.PI/180
+     game.player.yaw=camera?0:yaw
+     game.viewYaw=camera?yaw:undefined
      game.fire(game.player,false)
      const {dx,dz}=game.shots.pop()
      assert.equal(Math.abs(dx)+Math.abs(dz),1)
      assert.ok(dx===0||dz===0)
-     assert.ok(-dx*Math.sin(game.player.yaw)-dz*Math.cos(game.player.yaw)>=Math.SQRT1_2-1e-10)
+     assert.ok(-dx*Math.sin(yaw)-dz*Math.cos(yaw)>=Math.SQRT1_2-1e-10)
    }
  }
 })
@@ -460,4 +462,50 @@ test('el editor mantiene los límites, la repetición y el ciclo de piezas',asyn
  cursor.tick(0)
  cursor.tick(1)
  assert.equal(cursor.brush,0)
+})
+
+test('WASD y el disco usan un solo eje relativo a la cámara',()=>{
+ const inputs=[[0,-1],[-1,0],[0,1],[1,0]]
+ for(let i=0;i<4;i++){
+   for(const offset of [-.78,0,.78]){
+     const yaw=i*Math.PI/2+offset
+     for(const [j,[x,z]] of inputs.entries()){
+       assert.equal(drivePad(x,z,yaw),[16,64,32,128][(i+j)%4])
+     }
+     assert.equal(drivePad(.1,-.1,yaw),0)
+     assert.equal(drivePad(.9,.9,yaw),drivePad(1,0,yaw))
+   }
+ }
+})
+
+test('en 3D girar al deslizarse no desvía el tanque ni el disparo',()=>{
+ const level=empty()
+ level[147]=12
+ const g=new Match(level,stage)
+ g.player.z=11.5
+ g.viewYaw=0
+ g.classicTick(drivePad(0,-1,g.viewYaw),true)
+ g.viewYaw=Math.PI/2
+ g.classicTick(0,true)
+ g.classicTick(1,true)
+ assert.equal(g.player.x,4.5)
+ assert.equal(g.player.z,11.375)
+ assert.equal(g.shots[0].x,4)
+ assert.equal(g.shots[0].z,g.player.z)
+ assert.equal(g.shots[0].dx,-1)
+})
+
+test('el tanque 3D avanza 45 píxeles por segundo y queda bloqueado por media casilla',()=>{
+ const level=empty()
+ level[9*13+4]=5
+ const g=new Match(level,stage)
+ g.viewYaw=.4
+ const forward=drivePad(0,-1,g.viewYaw)
+ for(let i=0;i<60;i++)g.classicTick(forward,true)
+ assert.equal(g.player.z,10.5)
+ assert.equal(g.player.x,4.5)
+ const clear=new Match(empty(),stage)
+ clear.viewYaw=.4
+ for(let i=0;i<60;i++)clear.classicTick(forward,true)
+ assert.equal(clear.player.z,12.5-45/16)
 })

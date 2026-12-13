@@ -1,5 +1,4 @@
-import {fieldOfView} from './aim'
-import {CartridgeRandom} from './random'
+import {drivePad,fieldOfView} from './aim'
 import {tankGeometry} from './tanks'
 import {blastFrame,large} from './effects'
 import * as T from 'three'
@@ -123,13 +122,13 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
  function updateScene(){
    const p=game.player
    camera.position.set(p.x,.52,p.z)
-   camera.rotation.y=p.yaw
+   camera.rotation.y=game.aimYaw
    if(!combat)return
    syncWalls()
    for(const model of models)model.visible=false
    for(const mesh of tanks)if(mesh)mesh.visible=false
    game.bots.forEach((bot,i)=>{
-     const [code,pal]=enemyFrame(game,bot,p.yaw)
+     const [code,pal]=enemyFrame(game,bot,game.aimYaw)
      if(bot.birth)show(i,bot.x,bot.z,code,pal)
      else tank(i,bot.code,bot.tread,pal,bot.x,bot.z,bot.yaw)
    })
@@ -180,11 +179,8 @@ function scene3D(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagl
 }
 export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement[],eagle:HTMLCanvasElement,combat:boolean,refresh:()=>void,stage:Stage,retro:boolean,sprite:Sprite){
  const game=new Match(level,stage,combat)
- game.freeDrive=!retro
- if(combat){
-   if(!retro)game.rng=new CartridgeRandom(crypto.getRandomValues(new Uint16Array(1))[0])
-   game.beginStage()
- }
+ if(!retro)game.viewYaw=0
+ if(combat)game.beginStage()
  const scene=retro?undefined:scene3D(host,game.terrain,images,eagle,game,sprite)
  let paused=false
  const keys=new Set<string>()
@@ -208,22 +204,19 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
      pending-=dt
      const p=game.player
      let x=axis('KeyD','KeyA')+input.x,z=axis('KeyS','KeyW')+input.z
-     const {x:oldX,z:oldZ}=p
      if(retro){
        x+=axis('ArrowRight','ArrowLeft');z+=axis('ArrowDown','ArrowUp')
-       const direction=Math.max(Math.abs(x),Math.abs(z))<.2?0:
-         Math.abs(x)>=Math.abs(z)?(x>0?128:64):(z>0?32:16)
-       const buttons=Number(input.tap||input.fire||keys.has('Space'))|(keys.has('KeyX')?2:0)
-       game.classicTick(direction|buttons)
+     }else if(game.active)game.viewYaw=game.aimYaw+axis('ArrowLeft','ArrowRight')*dt*2
+     if(combat){
+       const direction=drivePad(x,z,game.viewYaw??0)
+       const buttons=Number(input.tap||input.fire||keys.has('Space'))|(retro&&keys.has('KeyX')?2:0)
+       game.classicTick(direction|buttons,!retro)
        moving=!!direction&&(game.active||!!game.star)
      }else{
-       if(game.active)p.yaw+=axis('ArrowLeft','ArrowRight')*dt*2
        const scale=dt*2.7/Math.max(1,Math.hypot(x,z))
-       const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw)
-       game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
+       const sin=Math.sin(game.aimYaw),cos=Math.cos(game.aimYaw)
+       moving=game.move(p,(x*cos+z*sin)*scale,(z*cos-x*sin)*scale)
      }
-     if(!retro)moving=p.x!==oldX||p.z!==oldZ
-     if(!retro)game.tick(dt,input.tap||input.fire||keys.has('Space'))
      input.tap=false
    }
    scene?.draw()

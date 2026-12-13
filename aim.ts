@@ -6,3 +6,11 @@ export function sightOffset(yaw:number,height:number){
  const angle=yaw-heading(yaw)*Math.PI/2
  return Math.tan(angle)*height/(2*Math.tan(fieldOfView*Math.PI/360))
 }
+
+// Resolve the dominant input axis before rotating it by a quarter turn.
+// Forward and fire always agree, even at the boundary between two headings.
+export function drivePad(x:number,z:number,yaw:number){
+ if(Math.max(Math.abs(x),Math.abs(z))<.2)return 0
+ const local=Math.abs(x)>=Math.abs(z)?(x>0?3:1):(z>0?2:0)
+ return [16,64,32,128][(heading(yaw)+local)&3]
+}

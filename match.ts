@@ -31,7 +31,9 @@ export class Match {
  cooldown=0
  outcome=''
  spawn=0
- freeDrive=false
+ // Motion faces along the grid, even when the camera turns on ice.
+ viewYaw?:number
+ get aimYaw(){return this.viewYaw??this.player.yaw}
  combat:boolean
  stage:Stage
  terrain:number[]
@@ -390,27 +392,18 @@ export class Match {
  }
  move(p:Point,dx:number,dz:number){
    if(p===this.player&&!this.active)return false
-   if(this.combat&&!this.freeDrive)return this.classicMove(p,dx,dz)
-   const radius=this.freeDrive&&p===this.player?.29:undefined
-   const clear=(other:Point,x:number,z:number)=>{
-     const next=distance({x,z},other)
-     return next>.86||next>distance(p,other)
-   }
-   const valid=(x:number,z:number)=>this.free(x,z,radius)&&
-     (p===this.player||!this.active||clear(this.player,x,z))&&
-     this.bots.every(b=>b===p||b.birth||clear(b,x,z))
+   if(this.combat)return this.classicMove(p,dx,dz)
    const {x,z}=p
-   if(valid(x+dx,z))p.x+=dx
-   if(valid(p.x,z+dz))p.z+=dz
+   if(this.free(x+dx,z,.29))p.x+=dx
+   if(this.free(p.x,z+dz,.29))p.z+=dz
    return distance({x,z},p)>.00001
  }
  fire(p:Point & {yaw:number},hostile:boolean){
    const speed=(hostile?(p as Bot).code===192:this.power>0)?15:7.5
    if(!hostile)this.sound(15)
-   const direction=heading(p.yaw)
+   const direction=heading(p===this.player?this.aimYaw:p.yaw)
    const dx=shotX[direction],dz=shotZ[direction]
-   // The smaller 3D collision radius needs checks starting at the center.
-   const offset=this.freeDrive&&!hostile?0:.5
+   const offset=.5 // $E08C places shots eight pixels ahead.
    const slot=hostile?(p as Bot).slot:0
    // $E13E copies the older shot (including its impact) to slot 8.
    if(!hostile&&this.power>=2&&this.scratch[0xcc]){
@@ -421,7 +414,7 @@ export class Match {
    this.scratch[0xb8+slot]=Math.round((p.x+dx*offset)*16)+16
    this.scratch[0xc2+slot]=Math.round((p.z+dz*offset)*16)+16
    this.scratch[0xd6+slot]=!hostile&&this.power===3?3:Number(speed===15)
-   this.shots.push({slot,x:p.x+dx*offset,z:p.z+dz*offset,dx,dz,hostile,speed,owner:p,fresh:!!offset,strong:!hostile&&this.power===3})
+   this.shots.push({slot,x:p.x+dx*offset,z:p.z+dz*offset,dx,dz,hostile,speed,owner:p,fresh:true,strong:!hostile&&this.power===3})
  }
  explode(p:Point,kind:Blast['kind']){
    this.sparks.push({x:p.x,z:p.z,kind,age:0})
@@ -537,7 +530,6 @@ export class Match {
      const v=ram[a]
      if(v&&v<0x40)ram[a]=(v&15)>1?v-1:v===0x11?0:v-14
    }
-   if(this.freeDrive)return
    for(const s of this.shots){
      if(!s.fresh){
        s.x+=s.dx*s.speed*dt
@@ -561,8 +553,7 @@ export class Match {
  endingTick(){
    if(this.outcome==='VICTORIA'){
      this.outcome=''
-     if(this.freeDrive)this.tick(1/60,false)
-     else this.classicTick(0)
+     this.classicTick(0)
      if(!this.outcome)this.outcome='VICTORIA'
    }else{
      this.frame++
@@ -578,14 +569,14 @@ export class Match {
  }
  // $E451 prioritizes right, left, down, up. $E122 reads newly
  // pressed buttons while the generator can still sample the held mask.
- classicTick(pad:number){
+ classicTick(pad:number,repeatFire=false){
    const x=pad&128?1:pad&64?-1:0
    this.steer(x,x?0:pad&32?1:pad&16?-1:0)
-   this.tick(1/60,!!(pad&~this.held&3),pad)
+   this.tick(1/60,!!(pad&3&(repeatFire?3:~this.held)),pad)
  }
  tick(dt:number,shoot:boolean,pad=this.directions|Number(shoot)){
    if(!this.combat||this.outcome)return
-   if(!this.freeDrive&&!this.occupied.size)this.markTanks()
+   if(!this.occupied.size)this.markTanks()
    this.pressed=pad&~this.held
    this.held=pad
    this.frame++
@@ -601,6 +592,7 @@ export class Match {
          this.recovery=0
        }else{
          Object.assign(this.player,{x:4.5,z:12.5,yaw:0})
+         if(this.viewYaw!==undefined)this.viewYaw=0
          this.playerState=0xa0
          this.scratch[4]=0
          this.scratch[0x47]=0x40
@@ -661,7 +653,7 @@ export class Match {
          this.scratch[0x65]=1+Math.sign(target.z-b.z)
          this.scratch[0x64]=3*this.scratch[0x65]+1+Math.sign(target.x-b.x)
        }
-       b.state=advance(b.state,b,this.freeDrive?this.player:this.beforeMove,this.stage.number,clock,this.stage.rules.directions,
+       b.state=advance(b.state,b,this.beforeMove,this.stage.number,clock,this.stage.rules.directions,
          this.random,(dx,dz)=>{
            moved=this.move(b,dx,dz)
            return moved
@@ -700,7 +692,6 @@ export class Match {
    if(this.cooldown>0)this.cooldown--
    else if(this.reserve&&this.bots.length<4)this.spawnNext()
    this.occupied.clear()
-   const classic=!this.freeDrive
    const impact=(s:Shot,before:number)=>{
      if(s.slot!==undefined)this.scratch[0xcc+s.slot]=0x33
      if(s.owner)this.impacts.set(s.owner,[...this.impacts.get(s.owner)??[],this.frame+9])
@@ -708,31 +699,14 @@ export class Match {
      return false
    }
    // $E604 resolves the highest numbered projectile first.
-   if(classic)this.shots.sort((a,b)=>(b.slot??0)-(a.slot??0))
+   this.shots.sort((a,b)=>(b.slot??0)-(a.slot??0))
    this.shots=this.shots.filter(s=>{
-     if(classic){
-       s.fresh=false
-       // $E604 samples normal shots on alternate frames by slot parity.
-       const slot=s.slot??(s.hostile?(s.owner as Bot)?.slot??0:0)
-       const check=s.speed===15||((slot^this.frame)&1)
-       const before=this.sparks.length
-       return this.outcome||!check||!this.hitTerrain(s)||impact(s,before)
-     }
-     // Substeps keep 3D shots from skipping thin walls.
-     const speed=s.fresh?0:s.speed
      s.fresh=false
-     const steps=Math.max(1,Math.ceil(speed*dt/.08))
-     for(let i=0;i<steps&&!this.outcome;i++){
-       s.x+=s.dx*speed*dt/steps;s.z+=s.dz*speed*dt/steps
-       // Slot coordinates survive an impact even after its sprite disappears.
-       if(s.slot!==undefined){
-         this.scratch[0xb8+s.slot]=Math.round(s.x*16)+16
-         this.scratch[0xc2+s.slot]=Math.round(s.z*16)+16
-       }
-       const before=this.sparks.length
-       if(this.hit(s))return impact(s,before)
-     }
-     return true
+     // $E604 samples normal shots on alternate frames by slot parity.
+     const slot=s.slot??(s.hostile?(s.owner as Bot)?.slot??0:0)
+     const check=s.speed===15||((slot^this.frame)&1)
+     const before=this.sparks.length
+     return this.outcome||!check||!this.hitTerrain(s)||impact(s,before)
    })
    const cancelled=new Set<Shot>()
    for(const a of this.shots){
@@ -743,7 +717,7 @@ export class Match {
    for(const s of cancelled)if(s.slot!==undefined)this.scratch[0xcc+s.slot]=0
    if(cancelled.size)this.shots=this.shots.filter(s=>!cancelled.has(s))
    // $E910 cancels opposing shots before $E70C tests tank hits.
-   if(classic)this.shots=this.shots.filter(s=>{
+   this.shots=this.shots.filter(s=>{
      const before=this.sparks.length
      if(!this.hitTank(s))return true
      // $E757 frees the shot immediately if the shield absorbed it.
