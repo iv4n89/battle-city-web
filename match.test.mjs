@@ -1,3 +1,5 @@
+import {readFileSync} from 'node:fs'
+import {tallyAt} from './tally.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {Match,index} from './match.ts'
@@ -314,4 +316,28 @@ test('el orden del array no decide qué blindado recibe el impacto',()=>{
  m.bots=[2,5].map((slot,i)=>({...m.bots[0],x:6+i,z:6,slot,hp:4,code:224,birth:0}))
  m.hitTank({x:6.5,z:6,hostile:false})
  assert.deepEqual(m.bots.map(b=>b.hp),[4,3])
+})
+test('primeros 100 ticks con mando y generador nativos en tres mapas',()=>{
+ const {levels,rules,waves}=JSON.parse(readFileSync(new URL('./game.json',import.meta.url)))
+ // $D466 and $90/$98/$A0 for slot 5, captured with the fire scenario.
+ for(const [number,cursor,value,x,y,state] of [[1,48,189,120,46,162],[26,60,253,153,24,163],[35,61,111,120,24,138]]){
+   const m=new Match(levels[number-1],{number,rules,wave:waves[number-1]})
+   m.beginStage()
+   for(let i=0;i<100;i++){
+     m.steer(0,i>=40?-1:0)
+     m.tick(1/60,i>=40&&(i-40)%24===0)
+   }
+   const b=m.bots[0]
+   assert.deepEqual([m.rng.cursor,m.rng.value,b.x*16+16,b.z*16+16,b.state],[cursor,value,x,y,state])
+ }
+})
+test('recuento con una clase vacía y sonido previo a cada cambio de cifra',()=>{
+ const at=t=>tallyAt([2,0,1,3],t)
+ assert.deepEqual(at(36),{rows:[null,null,null,null],sounds:1,total:null,end:353})
+ assert.deepEqual(at(37).rows,[1,null,null,null])
+ assert.deepEqual(at(85).rows,[2,0,null,null])
+ assert.deepEqual(at(115).rows,[2,0,1,null])
+ assert.equal(at(218).total,null)
+ assert.equal(at(219).total,6)
+ assert.equal(tallyAt([0,0,0,0],165).total,0)
 })

@@ -348,3 +348,43 @@ for first in range(2,6):
             overlaps.append([first,second,x,ram[0xa8+first]-0xdf,ram[0xa8+second]-0xdf])
 subprocess.run(['node','--experimental-strip-types','verify-crossings.mjs'],
                input=json.dumps([crossings,overlaps]),text=True,check=True)
+
+# $CCD4, single-player results. Skip video setup, retain the waits, sound
+# requests and buffered nametable writes. Compare their frame numbers.
+results=[]
+for kills in ([0,0,0,0],[2,0,1,3],[18,2,0,0],[0,0,0,20],[5,5,5,5]):
+    cpu=MPU()
+    ram=cpu.memory
+    ram[0xc000:]=Path(sys.argv[1]).read_bytes()[16:16400]
+    for addr in (0xd8f6,0xd470,0xd47e,0xd7b4,0xd467):
+        ram[addr]=0x60
+    ram[0x73:0x77]=kills
+    ram[0x85]=1
+    for addr in range(0x1c,0x45,8):
+        ram[addr]=255
+    cpu.pc=0xccd4
+    cpu.stPushWord(0x7fff)
+    frame=0
+    sounds=[]
+    writes=[]
+    for _ in range(500000):
+        if cpu.pc==0x8000:
+            break
+        if cpu.pc==0xd8f6:
+            frame+=1
+            buffer=ram[384:384+ram[12]]
+            while buffer:
+                end=buffer.index(255,2)
+                y,x=divmod(buffer[1]+256*(buffer[0]-0x28),32)
+                if y in (12,15,18,21,23) and x+end-2==14:
+                    writes.append([frame,y,int(bytes(buffer[2:end]))])
+                buffer=buffer[end+1:]
+            ram[12]=ram[13]=0
+        if cpu.pc==0xcd2a:
+            sounds.append(frame)
+        cpu.step()
+    else:
+        raise RuntimeError(hex(cpu.pc))
+    results.append([kills,sounds,writes,frame])
+subprocess.run(['node','--experimental-strip-types','verify-tally.mjs'],
+               input=json.dumps(results),text=True,check=True)

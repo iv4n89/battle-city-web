@@ -15,13 +15,18 @@ source=parser.add_mutually_exclusive_group()
 source.add_argument("--case",choices=["patrol","fire","idle","defeat","turns","crossing"],default="patrol")
 source.add_argument("--inputs",type=Path,help="JSON array of NES button masks, one per frame")
 parser.add_argument("--trace",type=Path,help="save the reference trace locally")
+parser.add_argument("--native",action="store_true",help="compare without supplying RAM operands")
+parser.add_argument("--limit",type=int,help="stop after this many gameplay ticks")
 args=parser.parse_args()
+if args.limit is not None and args.limit<1:
+    parser.error("--limit debe ser positivo")
 if args.sweep:
     if args.trace or args.inputs:
         parser.error("--sweep requiere un escenario integrado y no guarda trazas")
     failed=[]
     for level in range(1,36):
-        result=subprocess.run([sys.executable,__file__,str(args.rom),"--stage",str(level),"--case",args.case])
+        result=subprocess.run([sys.executable,__file__,str(args.rom),"--stage",str(level),"--case",args.case,
+            *(["--native"] if args.native else []),*(["--limit",str(args.limit)] if args.limit else [])])
         if result.returncode:
             failed.append(level)
     print("Fases con diferencias:",failed)
@@ -71,7 +76,7 @@ call(0xcaf5)
 call(0xc331)
 frames=[]
 previous=0
-for frame,pad in enumerate(buttons,1):
+for frame,pad in enumerate(buttons[:args.limit],1):
     random=[]
     r[6],r[8]=pad,pad&~previous
     previous=pad
@@ -105,5 +110,5 @@ if args.trace:
         parser.error("La traza debe terminar en .trace.json")
     with args.trace.open("x") as output:
         output.write(trace)
-result=subprocess.run(['node','--experimental-strip-types','replay.mjs',str(args.rom)],input=trace,text=True)
+result=subprocess.run(['node','--experimental-strip-types','replay.mjs',str(args.rom),*(['--native'] if args.native else [])],input=trace,text=True)
 raise SystemExit(result.returncode)

@@ -43,6 +43,7 @@ export function decodeCartridge(rom){
     palettes:Array.from(rom.subarray(0x1575,0x15a5))
   }
   const rules={
+    runs:levels.map((_,n)=>Array.from(rom.subarray(0x2588+4*n,0x258c+4*n))),
     directions:Array.from(rom.subarray(0x2496,0x24a8)),
     columns:[1,2,0].map(i=>(rom[0x2484+i]-16)/16),
     points:Array.from(rom.subarray(0x28ca,0x28ce),b=>(b>>4)*100),

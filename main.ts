@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import {tallyAt} from './tally'
 import {campaign} from './campaign'
 import {Sound,type Track} from './sound'
 import {classic,spriteCache,type Sprite} from './classic'
@@ -57,7 +58,7 @@ function animateTally(now:number){
  if(screen!=='result'||!world)return
  const elapsed=Math.floor((now-tallyStart)*60/1000)
  if(elapsed!==tally){tally=elapsed;draw()}
- const end=32+4*30+9*world.game.kills.reduce((a,b)=>a+b,0)+9+90
+ const {end}=tallyAt(world.game.kills,tally)
  if(tally<end)animation=requestAnimationFrame(animateTally)
  else if(world.game.outcome!=='VICTORIA')goto('over')
  else play(true,world.retro,true)
@@ -72,6 +73,7 @@ function goto(next:Screen){
  }
  if(next==='ending'&&world){
    lastScore=world.game.score
+   record=best
    best=Math.max(best,lastScore)
    sound.clear()
    if(world.game.outcome!=='VICTORIA')sound.play(7,world.game.lives?11:8)
@@ -150,7 +152,7 @@ function menu(x:number,y:number,rows:[string,Action][]){
    targets.push({x:x-25,y:top-6,w:192,h:20,action,index:i})
  })
 }
-let retroChoice=true,lastScore=0,best=20000
+let retroChoice=true,lastScore=0,best=20000,record=20000
 let sceneStart=0,sceneFrame=0,animation=0
 function animate(now:number){
  animation=0
@@ -421,27 +423,13 @@ function draw(){
  if(screen==='result'&&world){
    rect(0,0,w,h,'#000')
    const game=world.game,won=game.outcome==='VICTORIA'
-   const x=Math.round(w/2),y=Math.round(h/2)-121
-   text(game.outcome,x,y,won?gold:'#fa6342',12,'center')
-   text('STAGE '+number(),x,y+22,white,8,'center')
-   text('I-PLAYER',x-86,y+40,'#fa6342')
-   text(String(game.score),x+84,y+40,gold,8,'right')
-   let start=32,count=0
-   game.kills.forEach((amount,i)=>{
-     const row=y+60+24*i
-     c.drawImage(sprite(0x80+32*i,2),x+63,row)
-     if(tally>=start){
-       const seen=Math.min(amount,1+Math.floor((tally-start)/9))
-       count+=seen
-       text(String(seen*rules.points[i])+' PTS',x-9,row+4,white,8,'right')
-       text(String(seen)+' <',x+52,row+4,white,8,'right')
-     }
-     start+=9*(amount+1)+21
-   })
-   if(count>lastCount){sound.play(19,20);lastCount=count}
-   rect(x-86,y+157,172,1,white)
-   if(tally>=start+9)text('TOTAL  '+count,x,y+165,white,8,'center')
-   menu(x-58,y+194,[
+   const {rows,sounds,total}=tallyAt(game.kills,tally)
+   if(sounds>lastCount){sound.play(19,20);lastCount=sounds}
+   const scale=Math.min(w/256,h/240)
+   const x=Math.round(w/2),y=Math.round(h/2-120*scale)
+   c.drawImage(sheets.results(tally,game.round,record,game.score,rows,rules.points,total,sprite),
+     Math.round(x-128*scale),y,256*scale,240*scale)
+   menu(x-58,Math.round(y+204*scale),[
      [won?'SIGUIENTE NIVEL':'REINTENTAR',()=>{const retro=world?.retro;play(true,retro,won)}],
      ['MENÚ PRINCIPAL',()=>leave('title')]])
  }

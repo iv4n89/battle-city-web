@@ -179,7 +179,7 @@ export function explore(host:HTMLElement,level:number[],images:HTMLCanvasElement
  const game=new Match(level,stage,combat)
  game.freeDrive=!retro
  if(combat){
-   game.rng=new CartridgeRandom(crypto.getRandomValues(new Uint16Array(1))[0])
+   if(!retro)game.rng=new CartridgeRandom(crypto.getRandomValues(new Uint16Array(1))[0])
    game.beginStage()
  }
  const scene=retro?undefined:scene3D(host,game.terrain,images,eagle,game,sprite)

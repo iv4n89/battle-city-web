@@ -20,7 +20,21 @@ La referencia es la copia japonesa identificada en `extract.mjs`. Las comparacio
 | Imagen | Los dos rótulos de ladrillo coinciden en sus 960 celdas cada uno. Los patrones, atributos y tres bancos de color del terreno salen del cartucho. | La conversión RGB, los indicadores, el recuento y la pausa tienen diferencias. |
 | Audio | 2.800 pasos de las 28 secuencias antes de la mezcla. | Faltan la comparación de la señal de salida y la sincronización de música y efectos simultáneos. |
 
-## Comparación continua
+## Comparación sin inyectar memoria
+
+Con `--native` el motor lee su propio estado. El programa de referencia solo proporciona los datos para comprobar el resultado. Ambas ejecuciones empiezan con los registros del generador a cero. La comparación cubre una espera y un avance con disparos en cada uno de los 35 mapas. Coinciden los 120 primeros fotogramas de cada escenario, 8.400 en total, con 5.491 extracciones aleatorias. En la fase 1 ambos recorridos coinciden hasta el fotograma 256. La primera diferencia aparece al consultar $00 en los fotogramas 257 y 258 respectivamente.
+
+```sh
+for caso in idle fire
+do
+  python replay.py "$ROM" --native --case "$caso" --limit 120 --sweep
+  python replay.py "$ROM" --native --case "$caso" --limit 256
+done
+```
+
+El recuento utiliza la cuadrícula de 256 × 240 y la tipografía del cartucho. En cinco combinaciones de bajas, `verify.py` compara con $CCD4 las cifras por clase, el total, los instantes de solicitud de sonido y la duración. La prueba omite la configuración de vídeo y la mezcla de audio. Los accesos rápidos siguen disponibles bajo el total.
+
+## Comparación continua con operandos de referencia
 
 Con py65 1.2.0 y Node 24, define `ROM` con la ruta de la copia admitida y ejecuta estos escenarios desde la raíz.
 
@@ -55,7 +69,7 @@ La prueba empieza al entrar en la fase y termina al decidirse el resultado o ago
 
 ## Pendientes para cerrar la comparación
 
-1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Falta reproducir los registros temporales y otros valores de RAM que aún se leen como cero, y comparar sin inyectar operandos de referencia.
+1. **Memoria de trabajo.** Durante la partida el motor calcula $D44D con el reloj y una representación parcial de la página cero. Falta completar los registros temporales, los efectos y el estado de los proyectiles para extender las comparaciones independientes a partidas completas.
 2. **Partidas completas.** Probar recorridos con giros y frenadas sobre hielo, interacciones con agua y bosque, recogidas encadenadas, la transición 35–36 y el reinicio 70–1. Verificar los últimos segundos de actividad durante la transición final. El port congela parte de la simulación.
 3. **Presentación y sonido.** Comparar capturas nativas de 256 × 240, cambios de paleta, pantalla de récord, demostración automática, editor original, pausa y recuento. Comparar también los instantes de inicio y corte de cada canal de sonido.
 4. **Segundo jugador.** La opción cooperativa original, sus reglas compartidas y el modo en línea siguen pendientes. La segunda fila del menú abre actualmente la vista 3D.

@@ -51,5 +51,55 @@ export function makeScreens(data:Screens){
    })
    return stage
  }
- return {title,over,scores,stageLabel}
+ // $CEF7 and $D0B8 use the same CHR font as the title, with a different
+ // attribute map for the record, player label and score.
+ const result=banner([])
+ const rc=result.getContext('2d')!
+ function resultLabel(x:number,y:number,value:string,color?:string){
+   for(const letter of value){
+     rc.drawImage(tiles[letter.charCodeAt(0)],x*8,y*8)
+     x++
+   }
+   if(color){
+     // Color only the lit pixels, retaining the black background.
+     rc.globalCompositeOperation='multiply'
+     rc.fillStyle=color
+     rc.fillRect((x-value.length)*8,y*8,value.length*8,8)
+     rc.globalCompositeOperation='source-over'
+   }
+ }
+ function results(frame:number,stage:number,record:number,score:number,rows:(number|null)[],points:number[],total:number|null,sprite:(code:number,pal:number)=>HTMLCanvasElement){
+   rc.clearRect(0,0,256,240)
+   const numeric=(right:number,y:number,n:number,color?:string)=>{
+     const digits=String(n)
+     resultLabel(right-digits.length,y,digits,color)
+   }
+   if(frame>=2){
+     resultLabel(8,3,'HIkSCORE','#df3018')
+     numeric(24,3,record,'#fcb044')
+     resultLabel(12,5,'STAGE')
+     numeric(20,5,stage)
+   }
+   if(frame>=3){
+     resultLabel(3,7,'^kPLAYER','#df3018')
+     numeric(11,9,score,'#fcb044')
+     rows.forEach((value,i)=>{
+       const y=12+i*3
+       resultLabel(14,y,'[')
+       if(frame>=4)resultLabel(8,y,'PTS')
+       if(frame>=5)rc.drawImage(sprite(0x80+32*i,2),121,y*8-3)
+       if(value!==null){
+         numeric(7,y,value*points[i])
+         numeric(14,y,value)
+       }
+     })
+   }
+   if(frame>=5){
+     resultLabel(12,22,String.fromCharCode(92).repeat(8))
+     resultLabel(6,23,'TOTAL')
+   }
+   if(total!==null)numeric(14,23,total)
+   return result
+ }
+ return {title,over,scores,stageLabel,results}
 }

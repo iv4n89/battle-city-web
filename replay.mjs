@@ -20,6 +20,8 @@ function snapshot(){
    base:g.outcome!=='BASE DESTRUIDA',item:g.pickup?[...pos(g.pickup),g.pickup.kind]:null
  }
 }
+const native=process.argv.includes('--native')
+const next=game.random
 let previous=0,draws=0
 const first=new Map()
 for(const [i,[pad,bytes,expected]] of frames.entries()){
@@ -28,7 +30,7 @@ for(const [i,[pad,bytes,expected]] of frames.entries()){
  // accumulator, clock, carry and cursor. Check before using each result.
  game.random=()=>{
    const sample=bytes[used++]
-   const value=game.rng.next((i+1)>>6,()=>sample?.[1]??0)
+   const value=native?next():game.rng.next((i+1)>>6,()=>sample?.[1]??0)
    if(sample){
      draws++
      if((game.rng.cursor!==sample[0]||value!==sample[2])&&!first.has('rng'))
@@ -37,7 +39,7 @@ for(const [i,[pad,bytes,expected]] of frames.entries()){
    return value
  }
  game.steer(pad&128?1:pad&64?-1:0,pad&32?1:pad&16?-1:0)
- game.tick(1/60,!!(pad&~previous&3))
+ game.tick(1/60,!!(pad&~previous&3),pad)
  previous=pad
  const actual=snapshot()
  actual.random=used
@@ -58,7 +60,7 @@ for(const [i,[pad,bytes,expected]] of frames.entries()){
 }
 if(!first.has('end')&&outcome!==game.outcome)
  first.set('end',{frame:frames.length,key:'end',rom:outcome,port:game.outcome})
-console.log('Fase',stage,'·',frames.length,'fotogramas de referencia ·',game.outcome||'fin de entrada')
+console.log(native?'Sin inyección de RAM':'Con operandos de referencia','· Fase',stage,'·',frames.length,'fotogramas de referencia ·',game.outcome||'fin de entrada')
 if(first.size){
  console.error('Primera diferencia por campo',JSON.stringify([...first.values()]))
  process.exitCode=1
